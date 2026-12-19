@@ -1,3 +1,4 @@
+<meta charset="utf-8">
 <title>Ranchi Open World</title>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <style>
@@ -103,7 +104,7 @@ button.go{margin-top:14px;background:var(--saffron);color:#1a1405;border:0;borde
     </div>
     <label class="l" for="name">Tera naam</label>
     <input id="name" maxlength="14" autocomplete="off" value="">
-    <button class="go" id="play" type="button">Start</button>
+    <button class="go" id="play" type="button" disabled>Loading…</button>
   </div>
 </div>
 <div class="card" id="win" hidden>
@@ -128,13 +129,25 @@ function fmt(s){s=Math.floor(s);return Math.floor(s/60)+':'+('0'+(s%60)).slice(-
 
 /* ================= renderer ================= */
 var cv=$('c');
-var renderer=new THREE.WebGLRenderer({canvas:cv,antialias:true});
-renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.75));
+var renderer=null, flat=null;
+try {
+  renderer=new THREE.WebGLRenderer({canvas:cv,antialias:true});
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.75));
+} catch(err) {
+  renderer=null;
+  // A partially initialized WebGL canvas cannot switch context types.
+  var fresh=cv.cloneNode(false);
+  cv.replaceWith(fresh);cv=fresh;
+  flat=cv.getContext('2d');
+  var notice=document.createElement('p');
+  notice.textContent='WebGL unavailable · 2D mode · Orange dots = litti, yellow = car';
+  $('play').before(notice);
+}
 var scene=new THREE.Scene();
 scene.background=new THREE.Color(0x1a1f3d);
 scene.fog=new THREE.Fog(0x1a1f3d,90,820);
 var camera=new THREE.PerspectiveCamera(62,1,0.5,2200);
-function resize(){renderer.setSize(window.innerWidth,window.innerHeight,false);camera.aspect=window.innerWidth/window.innerHeight;camera.updateProjectionMatrix();}
+function resize(){if(flat){cv.width=innerWidth;cv.height=innerHeight;return;}renderer.setSize(window.innerWidth,window.innerHeight,false);camera.aspect=window.innerWidth/window.innerHeight;camera.updateProjectionMatrix();}
 window.addEventListener('resize',resize);resize();
 scene.add(new THREE.HemisphereLight(0x8d9bd6,0x3a3328,0.9));
 var moon=new THREE.DirectionalLight(0xb7c3ff,0.55);moon.position.set(-80,120,60);scene.add(moon);
@@ -354,6 +367,7 @@ function buildBuildings(i,j){
 var chunks=new Map(),RR=4,BR=2,focusKey='',lastScan=0;
 function disposeMesh(m){scene.remove(m);m.geometry.dispose();}
 function updateChunks(px,pz,budget){
+  if(flat)return;
   var ci=Math.floor(px/CH),cj=Math.floor(pz/CH),todo=[];
   for(var i=ci-RR;i<=ci+RR;i++)for(var j=cj-RR;j<=cj+RR;j++){
     var d=Math.max(Math.abs(i-ci),Math.abs(j-cj)),k=ck(i,j),c=chunks.get(k);
@@ -672,7 +686,52 @@ function updateOthers(dt){
 /* ================= maps ================= */
 var mapC=$('map'),mg=mapC.getContext('2d'),MR=230;
 function toMap(dx,dz,s){var c=Math.cos(yaw),sn=Math.sin(yaw);return [(dx*c-dz*sn)*s,(dx*sn+dz*c)*s];}
+function drawStreet(px,pz){
+  var g=flat,w=cv.width,h=cv.height,scale=Math.max(w,h)/(mode==='car'?240:130);
+  g.fillStyle='#172d30';g.fillRect(0,0,w,h);
+  g.save();g.translate(w/2,h/2);
+  g.save();g.scale(scale,scale);g.rotate(yaw);g.translate(-px,-pz);
+  function polygon(p){
+    g.beginPath();g.moveTo(p[0],p[1]);
+    for(var i=2;i<p.length;i+=2)g.lineTo(p[i],p[i+1]);
+    g.closePath();g.fill();
+  }
+  g.fillStyle='#235789';
+  waterPolys.forEach(function(a){
+    if(a.x1>=px-180&&a.x0<=px+180&&a.z1>=pz-180&&a.z0<=pz+180)polygon(a.p);
+  });
+  var ci=Math.floor(px/CH),cj=Math.floor(pz/CH);
+  g.lineCap='round';
+  for(var i=ci-1;i<=ci+1;i++)for(var j=cj-1;j<=cj+1;j++){
+    var key=ck(i,j);
+    g.fillStyle='#384255';
+    (bmap.get(key)||[]).forEach(function(b){polygon(b.pts);});
+    (segs.get(key)||[]).forEach(function(r){
+      g.strokeStyle=r.ring?'#398aa5':'#626a7d';g.lineWidth=ROADW[r.cls]||6;
+      g.beginPath();g.moveTo(r.x1,r.z1);g.lineTo(r.x2,r.z2);g.stroke();
+    });
+  }
+  g.restore();
+  function dot(x,z,color,r){
+    var q=toMap(x-px,z-pz,scale);
+    g.fillStyle=color;g.beginPath();g.arc(q[0],q[1],r,0,Math.PI*2);g.fill();
+  }
+  others.forEach(function(o){dot(o.group.position.x,o.group.position.z,'#7dffc2',6);});
+  pickups.forEach(function(k){if(!k.got){dot(k.x,k.z,'#ff881f',10);dot(k.x,k.z,'#ffedab',5);}});
+  if(car.present){
+    var q=toMap(car.x-px,car.z-pz,scale);
+    g.save();g.translate(q[0],q[1]);g.rotate(yaw-car.h);
+    g.fillStyle='#ffbc33';g.fillRect(-7,-14,14,28);
+    g.fillStyle='#162238';g.fillRect(-6,2,12,6);
+    g.fillStyle='white';g.fillRect(-6,11,12,3);g.restore();
+  }
+  if(mode==='foot'){
+    g.fillStyle='white';g.beginPath();g.moveTo(0,-12);g.lineTo(8,9);g.lineTo(0,6);g.lineTo(-8,9);g.fill();
+  }
+  g.restore();
+}
 function drawMini(px,pz){
+  if(flat)drawStreet(px,pz);
   var W=mapC.width,s=W/2/MR;
   mg.clearRect(0,0,W,W);mg.save();mg.beginPath();mg.arc(W/2,W/2,W/2,0,7);mg.clip();
   mg.fillStyle='#1b2420';mg.fillRect(0,0,W,W);mg.translate(W/2,W/2);
@@ -743,7 +802,7 @@ function frame(now){
   var t=now/1000;
   pickups.forEach(function(k){if(k.got)return;k.s.position.y=1.8+Math.sin(t*2.4+k.x)*0.35;k.s.rotation.y=t*2;});
   updateOthers(dt);
-  if(!MAP){renderer.render(scene,camera);requestAnimationFrame(frame);return;}
+  if(!MAP){if(renderer)renderer.render(scene,camera);requestAnimationFrame(frame);return;}
   var fx,fz;
   if(!started){
     orbit+=dt*0.1;var ox=spawn.x,oz=spawn.z;
@@ -794,7 +853,7 @@ function frame(now){
     sendT+=dt;if(sendT>0.1){sendT=0;net.send();}
     drawMini(tx,tz);
   }
-  renderer.render(scene,camera);
+  if(renderer)renderer.render(scene,camera);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
@@ -807,6 +866,7 @@ loadMap().then(function(m){
   P.x=spawn.x;P.z=spawn.z;P.mesh.position.set(P.x,0,P.z);
   var s=0;while(s++<60)updateChunks(spawn.x,spawn.z,200);
   if(m.demo)$('demo').hidden=false;
+  $('play').disabled=false;$('play').textContent=flat?'Start · 2D':'Start';
   net.connect();setNet();
   window.__rw={P:P,car:car,others:others,net:net,teleport:teleport,begin:begin,get mode(){return mode;},map:function(){return MAP;},chunks:chunks};
 });
