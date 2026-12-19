@@ -1615,12 +1615,18 @@ function installSignals(q){
    let b=new THREE.Mesh(new THREE.CircleGeometry(.218,16),new THREE.MeshBasicMaterial({color:c}));
    b.position.set(u,y,.16);g.add(b);return b
   });
-  // Hood, camera body, optical lens and flash.
-  block(.65,.14,.23,0x29343a,-a.side*.28,4.15,0);
-  block(.51,.41,.78,0xd7dadb,-a.side*.53,4.42,.14).rotation.x=.13;
-  block(.58,.065,.92,0xfafafa,-a.side*.53,4.64,.16).rotation.x=.13;
-  hm(new THREE.CylinderGeometry(.135,.13,.18,12),0x101825,-a.side*.53,4.36,.54,g).rotation.x=PI/2;
-  a.flash=block(.22,.12,.06,0xffffff,-a.side*.53,4.58,.56);a.flash.material=new THREE.MeshBasicMaterial({color:0xffffff});a.flash.visible=false
+  // Separate CCTV and speed camera on the same overhead signal arm.
+  const cameraX=-a.side*1.15;
+  block(.18,.48,.18,0x475466,cameraX,6.3,0);
+  block(.51,.41,.78,0xd7dadb,cameraX,6.02,.14).rotation.x=.13;
+  block(.58,.065,.92,0xfafafa,cameraX,6.24,.16).rotation.x=.13;
+  hm(new THREE.CylinderGeometry(.135,.13,.18,12),0x101825,cameraX,5.96,.54,g).rotation.x=PI/2;
+  a.flash=block(.22,.12,.06,0xffffff,cameraX,6.18,.56);a.flash.material=new THREE.MeshBasicMaterial({color:0xffffff});a.flash.visible=false;
+  const cctvX=-a.side*.45;
+  block(.12,.35,.12,0x475466,cctvX,6.35,0);
+  block(.25,.23,.48,0xe6e9ed,cctvX,6.12,.12).rotation.x=.18;
+  hm(new THREE.CylinderGeometry(.075,.075,.10,12),0x101825,cctvX,6.08,.39,g).rotation.x=PI/2;
+
  }
 }
 function traffic(x,z,now){
