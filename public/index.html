@@ -82,11 +82,14 @@ button.go{margin-top:14px;background:var(--saffron);color:#1a1405;border:0;borde
 #loc{border-left:3px solid #ffbb51;background:#0b1624e8;max-width:240px;box-sizing:border-box}
 #zone{color:#8fe2d2}#nearbyPlace{font:500 12px/1.25 sans-serif;letter-spacing:0;text-transform:none;color:#ffd283;margin-top:4px}
 @media(max-width:760px){#loc{max-width:47vw;font-size:11px;padding:6px 8px}#loc small{font-size:9px}#nearbyPlace{font-size:11px}}
+#nextChowk{margin-top:5px;border-top:1px solid #528e79;padding-top:4px;line-height:1.25;letter-spacing:0;font-size:12px;color:#a1ffdd;text-transform:none}
+#nextChowk:empty{display:none}
+@media(max-width:760px){#nextChowk{font-size:10px}#top{gap:2px}#net{padding:3px;font-size:9px}}
 </style>
 
 <canvas id="c"></canvas>
 <div class="hud" id="top">
-  <div class="pill" id="loc"><small id="zone">Ranchi, Jharkhand</small><span id="locName">Ranchi</span><div id="nearbyPlace"></div></div>
+  <div class="pill" id="loc"><small id="zone">Ranchi, Jharkhand</small><span id="locName">Ranchi</span><div id="nearbyPlace"></div><div id="nextChowk"></div></div>
   <div class="pill" id="net">Solo</div>
   <div class="pill" id="demo" hidden>Ranchi · Demo map</div>
 </div>
@@ -110,7 +113,7 @@ button.go{margin-top:14px;background:var(--saffron);color:#1a1405;border:0;borde
 
 <div class="card" id="start">
   <div class="box">
-    <div class="tag">Phase 01 · City Drive · 08.1</div>
+    <div class="tag">Phase 01 · City Drive · 09</div>
     <h1>RAN<em>CHI</em></h1>
     <p>Paidal ghoom, gaadi chala, Ring Road pe daud. 10 litti chokha dhundh. Dost bhi isi city mein dikhenge.</p>
     <div class="keys">
@@ -1166,8 +1169,8 @@ function siteCollision(x,z,rad,out){
    }else continue;
    x=s.x+u*s.nz+v*s.nx;z=s.z-u*s.nx+v*s.nz;out.hit=true
  }
- let monument=places.find(p=>p.name==='Albert Ekka Chowk');
- if(monument&&!MAP.demo){
+ for(let q of squares){
+  let monument=q.statue;
   let dx=x-monument.x,dz=z-monument.z,d=Math.hypot(dx,dz);
   if(d<rad+2.3){x=monument.x+(dx||.001)*(rad+2.31)/(d||.001);z=monument.z+dz*(rad+2.31)/(d||.001);out.hit=true}
  }
@@ -1175,7 +1178,7 @@ function siteCollision(x,z,rad,out){
 }
 const landmarks=[];
 function buildSite(s,memorial=false){
- let g=new THREE.Group();scene.add(g);g.position.set(s.x,0,s.z);g.rotation.y=memorial?.38:Math.atan2(s.nx,s.nz);
+ let g=new THREE.Group();scene.add(g);g.position.set(s.x,0,s.z);g.rotation.y=Math.atan2(s.nx,s.nz);
  landmarks.push(g);
  function mesh(geo,col,x,y,z){
    let o=hm(geo,col,x,y,z,g);o.receiveShadow=o.castShadow=true;return o
@@ -1191,7 +1194,63 @@ function buildSite(s,memorial=false){
    let o=new THREE.Mesh(new THREE.PlaneGeometry(w,h),new THREE.MeshBasicMaterial({map:tex}));o.position.set(x,y,z);g.add(o)
  }
  const ivory=0xeee1c9,stone=0xb28c68,ink=0x263440,brass=0xda9f44;
- if(memorial){
+ if(memorial&&s.index){
+   const palette=[0x80552e,0x49756a,0x875c30,0x736457,0x704537,0x46746d];
+   const metal=palette[s.index%6],style=s.index%5;
+   drum(4.6,4.8,.23,0x57814e,0,.09,0,40);
+   for(let k=0;k<3;k++)drum(2.16-k*.28,2.28-k*.28,.24,k%2?brass:stone,0,.33+k*.24,0,16);
+   box(2.68,1.95,2.58,0x493533,0,1.9,0);box(2.96,.17,2.82,ivory,0,2.96,0);
+   sign(s.name.toUpperCase(),2.58,.62,0,1.95,1.302,'#2a2720','#ffdc8c');
+   function rod(a,b,r,c=metal){
+    let u=new THREE.Vector3(...a),v=new THREE.Vector3(...b),mid=u.clone().lerp(v,.5);
+    let o=drum(.87*r,r,u.distanceTo(v),c,mid.x,mid.y,mid.z,12);
+    o.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),v.sub(u).normalize())
+   }
+   if(style===0){
+    // Elephant with tusks, flared ears and a lifted trunk.
+    for(let a of [-1,1])for(let b of [-1,1])drum(.26,.31,1.4,metal,a*.73,3.74,b*.75);
+    sphere(1.21,1.25,1.56,metal,0,4.85,0);sphere(.83,.87,.8,metal,0,5.27,1.12);
+    for(let a of [-1,1]){
+      sphere(.74,.87,.21,metal,a*.92,5.18,1.2);sphere(.084,.08,.09,ink,a*.38,5.44,1.81);
+      rod([a*.42,5.04,1.74],[a*.55,4.72,2.58],.097,ivory)
+    }
+    rod([0,5.31,1.8],[0,4.66,2.29],.29);rod([0,4.66,2.29],[0,4.75,2.86],.21);rod([0,4.75,2.86],[0,5.48,3.1],.17)
+   }else{
+    for(let a of [-1,1]){
+      box(.4,.22,.62,metal,a*.37,3.16,.14);
+      rod([a*.37,3.2,0],[a*.26,4.78,0],.22)
+    }
+    drum(.58,.43,1.36,metal,0,5.31,0,16);
+    sphere(.41,.49,.41,metal,0,6.43,0);sphere(.43,.24,.45,metal,0,6.75,-.04);
+    sphere(.076,.14,.09,metal,0,6.39,.387);
+    drum(.45,.52,.12,brass,0,4.92,0);
+    let hands=[null,[[1.63,5.85,.25],[-.36,5.81,.71]],[[.68,5.28,1.06],[-.71,5.16,1.06]],[[1.14,6.97,0],[-1.14,6.97,0]],[[1.03,5.35,.15],[-.68,4.86,0]]][style];
+    for(let i=0;i<2;i++){
+      let a=i?-1:1,elbow=[a*.85,(hands[i][1]+5.73)/2-.18,.21];
+      rod([a*.45,5.81,0],elbow,.18);rod(elbow,hands[i],.148);
+      sphere(.15,.17,.14,metal,...hands[i])
+    }
+    if(style===1){
+      rod([-.37,5.85,.69],[1.86,5.85,.27],.045,brass);
+      let arc=mesh(new THREE.TorusGeometry(1.18,.064,7,32,PI),brass,.48,5.85,.25);arc.rotation.z=-PI/2
+    }else if(style===2){
+      let drumBody=drum(.64,.64,1.71,0x99522b,0,4.97,.94);drumBody.rotation.z=PI/2;
+      for(let a of [-1,1])drum(.67,.67,.09,brass,a*.86,4.97,.94).rotation.z=PI/2
+    }else if(style===3){
+      drum(.5,.92,1.41,metal,0,4.38,0);
+      mesh(new THREE.TorusGeometry(1.4,.085,8,44),brass,0,6.52,-.15);
+      for(let i=-2;i<=2;i++)sphere(.13,.49,.12,metal,i*.18,7.13-.06*i*i,0).rotation.z=-i*.28
+    }else{
+      rod([1.03,3.1,.15],[1.03,7.61,.15],.063,brass);
+      box(1.5,.78,.08,metal,1.78,7.14,.15);
+      drum(.46,.5,.19,brass,0,6.7,0)
+    }
+   }
+   for(let k=0;k<26;k++){
+     let a=k*PI/13,x=3.6*Math.sin(a),z=3.6*Math.cos(a);
+     sphere(.49,.36,.49,0x235737,x,.42,z);sphere(.19,.15,.19,k%2?0xffac25:0xe45429,x,.72,z)
+   }
+ }else if(memorial){
    for(let k=0;k<4;k++)drum(2.3-k*.35,2.35-k*.35,.21,k%2?stone:ivory,0,.2+k*.21,0);
    box(2.1,2.3,2.1,0x583d34,0,2,0);box(2.42,.19,2.42,brass,0,3.22,0);
    sign('ALBERT EKKA',2,.42,0,2.22,1.061,'#2c2422','#ffda89');
@@ -1301,6 +1360,203 @@ function buildSite(s,memorial=false){
  let batch=new THREE.Mesh(b,new THREE.MeshLambertMaterial({vertexColors:true}));batch.castShadow=batch.receiveShadow=true;g.add(batch)
 }
 
+// Game junction anchors are approximate. Snap them to mapped road junctions.
+const chowkSeeds=[
+ ['Lalpur',3090,-3520],['Kantatoli',4180,-2250],['Kokar',5090,-3240],['Kutchery',1520,-3990],
+ ['Ratu Road',-370,-4100],['Harmu',-1300,-1630],['Argora',-1650,-120],['Birsa',-280,2360],
+ ['Hinoo',1180,1500],['Doranda',1980,500],['Sujata',2020,-1130],['Bariatu',4610,-5670],
+ ['Karamtoli',2730,-4750],['Booty More',6930,-6950],['Bahu Bazar',3200,-1350],
+ ['Dhurwa',-3540,3850],['Hatia',480,4700],['Namkum',6720,330],['Pisca More',-2410,-4180],
+ ['Pundag',-3820,460],['Kathal More',-6010,-1270],['Kanke',-1150,-9470],['Ormanjhi',9200,-15500],
+ ['Tupudana',560,8950],['Tatisilwai',11200,-3490]
+];
+const squares=[],boardBins=new Map(),boardPool=[];
+function roadGuides(m){
+ if(m.demo)return;
+ const points=new Map(),edges=[];
+ function node(x,z){
+  let key=Math.round(x*10)+','+Math.round(z*10);
+  if(!points.has(key))points.set(key,{x,z,adj:new Map(),routes:[],width:0});
+  return points.get(key)
+ }
+ function link(a,b){
+  if(a===b)return;
+  let d=Math.hypot(a.x-b.x,a.z-b.z);a.adj.set(b,d);b.adj.set(a,d)
+ }
+ for(let list of segs.values())for(let s of list){
+  let a=node(s.x1,s.z1),b=node(s.x2,s.z2);
+  if(a===b)continue;
+  link(a,b);a.width=Math.max(a.width,s.width);b.width=Math.max(b.width,s.width);
+  s.A=a;s.B=b;edges.push(s)
+ }
+ // Join detached ends to the centre line of the adjoining paved section.
+ for(let a of points.values()){
+  if(a.adj.size>1)continue;
+  let best=null,bd=Infinity;
+  for(let s of nearby(a.x,a.z)){
+    if(!s.A||s.A===a||s.B===a||a.adj.has(s.A)||a.adj.has(s.B))continue;
+    let d=distanceTo(s,a.x,a.z);
+    if(d<bd&&d<=(s.width+a.width)/2+.35){best=s;bd=d}
+  }
+  if(best){link(a,best.A);link(a,best.B)}
+ }
+ let nodes=[...points.values()],junctions=nodes.filter(n=>n.adj.size>=3);
+ let seeds=m.places.filter(p=>p.kind==='chowk').sort((a,b)=>Number(b.name==='Albert Ekka Chowk')-Number(a.name==='Albert Ekka Chowk')).concat(chowkSeeds.map(([n,x,z])=>({name:n+(n.endsWith('More')?'':' Chowk'),x,z,kind:'chowk'})));
+ for(let [id,p] of seeds.entries()){
+  let anchor=null,cost=Infinity;
+  for(let n of junctions){
+   let d=Math.hypot(n.x-p.x,n.z-p.z);
+   if(d>1000||d-n.width*8>=cost)continue;
+   if(squares.some(q=>Math.hypot(q.x-n.x,q.z-n.z)<220))continue;
+   anchor=n;cost=d-n.width*8
+  }
+  if(id===0||!anchor){
+   let d=Infinity;
+   for(let n of nodes){let t=Math.hypot(n.x-p.x,n.z-p.z);if(t<d){d=t;anchor=n}}
+  }
+  if(!anchor)continue;
+  if(id){p.x=anchor.x;p.z=anchor.z}
+  if(id>=2)m.places.push(p);
+  p.index=id;squares.push(p);
+  // Reserve a landscaped verge facing the junction rather than obstructing traffic.
+  let spot={x:p.x,z:p.z,nx:Math.sin(.38),nz:Math.cos(.38),kind:'chowk'};
+  if(id){
+   let done=false;
+   for(let r=9;r<=65&&!done;r+=2)for(let k=0;k<32;k++){
+    let a=k*PI/16,nx=Math.sin(a),nz=Math.cos(a),x=p.x-r*nx,z=p.z-r*nz;
+    if(nearby(x,z).some(s=>distanceTo(s,x,z)<s.width/2+4.7)||inWater(x,z)||sites.some(t=>Math.hypot(t.x-x,t.z-z)<t.run+6))continue;
+    Object.assign(spot,{x,z,nx,nz});done=true;break
+   }
+   if(!done){squares.pop();continue}
+  }
+  p.statue=spot;spot.name=p.name;spot.index=id;
+  for(let [key,items] of bmap){
+   if(!items.length)continue;
+   let keep=items.filter(b=>Math.hypot(spot.x-clamp(spot.x,b.x0,b.x1),spot.z-clamp(spot.z,b.z0,b.z1))>6);
+   if(keep.length!==items.length)bmap.set(key,keep)
+  }
+  p.anchor=anchor
+ }
+ // Multi-source shortest paths. Keep alternatives to skip a recently passed square.
+ let heap=[];
+ function put(v){
+  let i=heap.length;
+  while(i){let parent=(i-1)>>1;if(heap[parent].d<=v.d)break;heap[i]=heap[parent];i=parent}
+  heap[i]=v
+ }
+ function pop(){
+  let top=heap[0],last=heap.pop();
+  if(heap.length){
+   let i=0;
+   while(i*2+1<heap.length){
+    let k=i*2+1;if(k+1<heap.length&&heap[k+1].d<heap[k].d)k++;
+    if(heap[k].d>=last.d)break;heap[i]=heap[k];i=k
+   }
+   heap[i]=last
+  }
+  return top
+ }
+ for(let p of squares){
+  let n=p.anchor;delete p.anchor;put({n,p,d:Math.hypot(n.x-p.x,n.z-p.z),via:null})
+ }
+ while(heap.length){
+  let {n,p,d,via}=pop();
+  if(n.routes.length>=5||n.routes.some(r=>r.p===p))continue;
+  n.routes.push({p,d,via});
+  for(let [b,len] of n.adj)if(b!==via&&b.routes.length<5)put({n:b,p,d:d+len,via:n})
+ }
+ // Limit sign density independently of the number of vertices along a road.
+ edges.sort((s,t)=>t.width-s.width);
+ for(let s of edges){
+  let x=(s.x1+s.x2)/2,z=(s.z1+s.z2)/2,len=Math.hypot(s.x2-s.x1,s.z2-s.z1);
+  if(len<6)continue;
+  let i=Math.floor(x/100),j=Math.floor(z/100),busy=false;
+  for(let u=i-1;u<=i+1;u++)for(let v=j-1;v<=j+1;v++)
+    if((boardBins.get(ck(u,v))||[]).some(b=>Math.hypot(x-b.x,z-b.z)<(s.width>=10?78:100)))busy=true;
+  if(busy)continue;
+  let dx=(s.x2-s.x1)/len,dz=(s.z2-s.z1)/len;
+  let side=[1,-1].find(t=>{
+   let X=x+t*dz*(s.width/2+1.35),Z=z-t*dx*(s.width/2+1.35);
+   return !paved(X,Z)&&!inWater(X,Z)&&!squares.some(q=>Math.hypot(q.statue.x-X,q.statue.z-Z)<5)
+  });
+  if(!side)continue;
+  let key=ck(i,j);if(!boardBins.has(key))boardBins.set(key,[]);
+  boardBins.get(key).push({x,z,s,dx,dz,side,len})
+ }
+}
+function nextSquare(x,z,fx,fz,segment){
+ if(!squares.length)return null;
+ let best=null,cost=Infinity;
+ for(let s of segment?[segment]:nearby(x,z)){
+  if(!s.A)continue;
+  let u=s.x2-s.x1,v=s.z2-s.z1,l=Math.hypot(u,v),dot=(fx*u+fz*v)/l;
+  let score=distanceTo(s,x,z)+3*(1-Math.abs(dot));
+  if(score>=cost||score>16)continue;
+  cost=score;best={a:dot>=0?s.A:s.B,b:dot>=0?s.B:s.A}
+ }
+ if(best){
+  let {a,b}=best;
+  for(let r of b.routes){
+   let dist=r.d+Math.hypot(b.x-x,b.z-z);
+   if(r.via===a||dist<35||Math.hypot(r.p.x-x,r.p.z-z)<35)continue;
+   return {name:r.p.name,d:dist,air:false,p:r.p}
+  }
+  for(let r of a.routes){
+    let dist=r.d+Math.hypot(a.x-x,a.z-z);
+    if(r.via===b||dist<35||Math.hypot(r.p.x-x,r.p.z-z)<35)continue;
+    return {name:r.p.name,d:dist,air:false,turn:true,p:r.p}
+  }
+ }
+ let nearest=null,rank=Infinity;
+ for(let p of squares){
+  let dx=p.x-x,dz=p.z-z,d=Math.hypot(dx,dz),q=(dx*fx+dz*fz)/d;
+  if(d<35)continue;
+  let r=d;
+  if(r<rank){rank=r;nearest={name:p.name,d,air:true,p}}
+ }
+ return nearest
+}
+function km(r){return (r.d/1000).toFixed(r.d<1000?2:1)+' km'}
+function roadBoard(){
+ let g=new THREE.Group();scene.add(g);
+ function bar(w,h,d,x,y,z,c){hm(new THREE.BoxGeometry(w,h,d),c,x,y,z,g)}
+ bar(.16,6.3,.16,0,3.15,0,0x627079);
+ bar(.44,.75,.44,0,.375,0,0x77766c);
+ bar(5,.16,.16,2.4,6.25,0,0x788692);
+ bar(4.85,1.52,.14,2.45,5.47,0,0x182b37);
+ let faces=[1,-1].map(side=>{
+  let tex=canvasTex(512,160,()=>{}),plane=new THREE.Mesh(new THREE.PlaneGeometry(4.81,1.49),new THREE.MeshBasicMaterial({map:tex}));
+  plane.position.set(2.45,5.47,side*.079);plane.rotation.y=side>0?0:PI;g.add(plane);return tex
+ });
+ return {g,faces}
+}
+function showBoards(x,z){
+ if(flat||!squares.length)return;
+ let all=[],i=Math.floor(x/100),j=Math.floor(z/100);
+ for(let u=i-2;u<=i+2;u++)for(let v=j-2;v<=j+2;v++)for(let b of boardBins.get(ck(u,v))||[]){
+   let d=Math.hypot(x-b.x,z-b.z);if(d<185)all.push({d,b})
+ }
+ all.sort((a,b)=>a.d-b.d);
+ let count=Math.min(14,all.length);
+ for(let k=0;k<count;k++){
+   let {b}=all[k],item=boardPool[k]||(boardPool[k]=roadBoard()),{g,faces}=item;
+   g.visible=true;if(item.b===b)continue;item.b=b;
+   let {dx,dz,side,s}=b,off=side*(s.width/2+1.35);
+   g.position.set(b.x+dz*off,0,b.z-dx*off);g.rotation.y=Math.atan2(-side*dx,-side*dz);
+   faces.forEach((tex,index)=>{
+    let t=index?-side:side,r=nextSquare(b.x,b.z,t*dx,t*dz,s);
+    if(!r)return;
+    let c=tex.image.getContext('2d');c.fillStyle='#075644';c.fillRect(0,0,512,160);
+    c.strokeStyle='#f3ffed';c.lineWidth=4;c.strokeRect(6,6,500,148);
+    c.fillStyle='#ffe498';c.font='bold 23px sans-serif';c.fillText(r.air?'NEAREST  /  STRAIGHT LINE':r.turn?'U-TURN  /  JUNCTION':'NEXT JUNCTION',24,40,360);
+    c.fillStyle='white';c.font='bold 51px sans-serif';c.fillText(r.name,22,96,464);
+    c.font='bold 37px sans-serif';c.fillText(km(r),23,137);
+    c.font='bold 22px sans-serif';c.fillText('RANCHI',380,136);tex.needsUpdate=true
+   })
+ }
+ for(let k=count;k<boardPool.length;k++)boardPool[k].g.visible=false
+}
+
 function setupPlaces(){
   places=MAP.places.slice();
   // Ring Road quick-travel points from the data itself
@@ -1315,7 +1571,7 @@ function setupPlaces(){
   });
   ['N','S','E','W'].forEach(function(k){if(ext[k])places.push({name:'Ring Road '+({N:'North',S:'South',E:'East',W:'West'})[k],x:ext[k].x,z:ext[k].z,kind:'ring'});});
   places.forEach(function(pl){
-    if(pl.kind==='ring'||pl.run||pl.name==='Albert Ekka Chowk')return;
+    if(pl.kind==='ring'||pl.run||pl.statue)return;
     var col=BEACON[pl.kind]||BEACON.other;
     var beam=new THREE.Mesh(new THREE.CylinderGeometry(1.6,1.6,140,10,1,true),new THREE.MeshBasicMaterial({color:col,transparent:true,opacity:0.28,depthWrite:false,side:THREE.DoubleSide,fog:false}));
     beam.position.set(pl.x,70,pl.z);if(pl.kind!=="chowk")scene.add(beam);
@@ -1346,9 +1602,9 @@ function setupPlaces(){
     b.addEventListener('click',function(){$('places').hidden=true;if(pl.run){
       let away=mode==='car'?pl.run:pl.run-1;
       teleport(pl.x+pl.nx*away,pl.z+pl.nz*away,pl);
-    }else if(!MAP.demo&&pl.name==='Albert Ekka Chowk'&&mode==='foot'){
-      let site={...pl,nx:Math.sin(.38),nz:Math.cos(.38)};
-      teleport(pl.x+site.nx*14,pl.z+site.nz*14,site)
+    }else if(pl.statue&&mode==='foot'){
+      let site=pl.statue;
+      teleport(site.x+site.nx*14,site.z+site.nz*14,site)
     }else teleport(pl.x,pl.z);});
     list.appendChild(b);
   });
@@ -1643,7 +1899,7 @@ function drawStreet(px,pz){
   g.restore();
   for(let pl of places){
     if(!pl.run&&pl.kind!=='chowk')continue;
-    let q=toMap(pl.x-px,pl.z-pz,scale);
+    let q=toMap((pl.statue||pl).x-px,(pl.statue||pl).z-pz,scale);
     if(Math.hypot(...q)>Math.max(w,h))continue;
     g.save();g.translate(...q);g.rotate(yaw+Math.atan2(pl.nx||0,pl.nz||1));
     g.fillStyle=pl.kind==='mall'?'#408987':'#ab6337';
@@ -1692,10 +1948,10 @@ function drawMini(px,pz){
     }
   }
   for(let pl of places){
-    if(!pl.run)continue;
-    let q=toMap(pl.x-px,pl.z-pz,s);if(Math.hypot(...q)>W/2-8)continue;
+    if(!pl.run&&!pl.statue)continue;
+    let q=toMap((pl.statue||pl).x-px,(pl.statue||pl).z-pz,s);if(Math.hypot(...q)>W/2-8)continue;
     mg.fillStyle=pl.kind==='mall'?'#6efbe0':'#ffd177';mg.fillRect(q[0]-8,q[1]-8,16,16);
-    mg.fillStyle='#102338';mg.font='bold 13px sans-serif';mg.fillText(pl.kind==='mall'?'M':'T',q[0]-5,q[1]+5)
+    mg.fillStyle='#102338';mg.font='bold 13px sans-serif';mg.fillText(pl.statue?'C':pl.kind==='mall'?'M':'T',q[0]-5,q[1]+5)
   }
   pickups.forEach(function(k){if(k.got)return;var q=toMap(k.x-px,k.z-pz,s);if(Math.hypot(q[0],q[1])>W/2-6)return;mg.fillStyle='#ff8a1f';mg.beginPath();mg.arc(q[0],q[1],5,0,7);mg.fill();});
   others.forEach(function(o){var q=toMap(o.group.position.x-px,o.group.position.z-pz,s);if(Math.hypot(q[0],q[1])>W/2-6)return;mg.fillStyle='#7dffc2';mg.beginPath();mg.arc(q[0],q[1],5,0,7);mg.fill();});
@@ -1738,6 +1994,11 @@ bm.addEventListener('click',function(e){
 /* ================= main loop ================= */
 var locEl=$('locName'),lastLoc='',last=performance.now(),orbit=0,netT=0,hitCool=0,sendT=0;
 function updateLoc(x,z){
+  showBoards(x,z);
+  let h=mode==='car'?car.h:yaw+PI;
+  let next=nextSquare(x,z,Math.sin(h),Math.cos(h));
+  $('nextChowk').textContent=next?((next.air?'Direct':next.turn?'U-turn':'Next')+' · '+next.name+' · '+km(next)):'';
+
   let best=null,bd=Infinity,zone='Ranchi',limit=1700;
   for(let [name,X,Z] of districts){
    let d=Math.hypot(x-X,z-Z);if(d<limit){limit=d;zone=name}
@@ -1876,11 +2137,10 @@ requestAnimationFrame(frame);
 
 /* ================= boot ================= */
 loadMap().then(function(m){
-  prepare(m);addFillBuildings(m);reserveSites(m);setupPlaces();
+  prepare(m);addFillBuildings(m);reserveSites(m);roadGuides(m);setupPlaces();
   if(!m.demo&&!flat){
     sites.forEach(s=>buildSite(s));
-    let square=places.find(p=>p.name==='Albert Ekka Chowk');
-    if(square)buildSite(square,true)
+    for(let q of squares)buildSite(q.statue,true)
   }
   var start=places.filter(function(p){return /Albert Ekka/i.test(p.name);})[0]||places[0]||{x:0,z:0};
   var r=nearestRoad(start.x,start.z,200);spawn={x:r?r.x:start.x,z:r?r.z:start.z};
