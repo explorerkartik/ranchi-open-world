@@ -210,8 +210,8 @@ async function main() {
 
   // 5. places, found by name so no coordinates are guessed (OPTIONAL)
   const names = [
-    ['Ranchi Lake', 'lake', /^(Ranchi Lake|Bada Talab)$/i],
-    ['Pahari Mandir', 'temple', /Pahari Mandir|Ranchi Hill/i],
+    ['Ranchi Lake', 'lake', /Ranchi Lake|Bada Talab|Bara Talab|Ranchi Jheel/i],
+    ['Pahari Mandir', 'temple', /(Pahari|Pahadi) (Mandir|Temple)|Ranchi Hill/i],
     ['Albert Ekka Chowk', 'chowk', /Albert Ekka|Jaipal Singh/i],
     ['Firayalal Chowk', 'chowk', /Firayalal|Firayalal/i],
     ['Jagannath Mandir', 'temple', /Jagannath (Temple|Mandir)/i],
@@ -225,7 +225,7 @@ async function main() {
     ['RIMS', 'other', /^(RIMS|Rajendra Institute)/i],
     ['Ranchi University', 'other', /Ranchi University/i],
   ];
-  const pq = `[out:json][timeout:200];nwr["name"~"Ranchi Lake|Pahari Mandir|Ranchi Hill|Albert Ekka|Jaipal Singh|Firayalal|Jagannath|Morabadi|Birsa Munda|Ranchi Junction|Ranchi Railway|Kanke Dam|Gonda Dam|Hatia Dam|Tagore Hill|Rock Garden|RIMS|Rajendra Institute|Ranchi University"](${big});out center tags;`;
+  const pq = `[out:json][timeout:200];nwr["name"~"Ranchi Lake|Pahari Mandir|Ranchi Hill|Albert Ekka|Jaipal Singh|Firayalal|Jagannath|Morabadi|Birsa Munda|Ranchi Junction|Ranchi Railway|Kanke Dam|Gonda Dam|Hatia Dam|Tagore Hill|Rock Garden|RIMS|Rajendra Institute|Ranchi University|Pahadi|Pahari|Bada Talab|Bara Talab|Ranchi Jheel|Ranchi Hill",i](${big});out center tags;`;
   for (const el of await optional(pq, 'landmarks')) {
     const nm = (el.tags && (el.tags.name || el.tags['name:en'])) || '';
     const lat = el.lat || (el.center && el.center.lat), lon = el.lon || (el.center && el.center.lon);
