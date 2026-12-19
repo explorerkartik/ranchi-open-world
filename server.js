@@ -18,10 +18,31 @@ const MIME = {
 
 /* ---------- static files (gzip cached) ---------- */
 const gzCache = new Map();
+// OSM extracts around Kutchery Chowk. Keep the public map URL stable.
+const dataDir = path.join(__dirname, 'map-data');
+const files = fs.readdirSync(dataDir).sort();
+const readPart = name => JSON.parse(fs.readFileSync(path.join(dataDir, name), 'utf8'));
+const city = readPart('base.json');
+for (const key of ['roads', 'buildings']) {
+  city[key] = files.filter(name => name.startsWith(key + '-') && name.endsWith('.json')).flatMap(readPart);
+}
+if (!city.roads.length || !city.buildings.length) throw Error('Missing Ranchi map data');
+const mapBody = Buffer.from(JSON.stringify(city));
+const compressedMap = zlib.gzipSync(mapBody);
 function serve(req, res) {
   let p;
   try { p = decodeURIComponent(req.url.split('?')[0]); } catch (e) { res.writeHead(400).end(); return; }
   if (p === '/healthz') { res.writeHead(200).end('ok'); return; }
+  if (p === '/ranchi_map.json') {
+    res.setHeader('Content-Type','application/json');
+    res.setHeader('Cache-Control','no-cache');
+    res.setHeader('Vary','Accept-Encoding');
+    if (/\bgzip\b/.test(req.headers['accept-encoding'] || '')) {
+      res.setHeader('Content-Encoding','gzip');
+      return res.end(compressedMap);
+    }
+    return res.end(mapBody);
+  }
   if (p === '/') p = '/index.html';
   const file = path.normalize(path.join(PUB, p));
   if (!file.startsWith(PUB)) { res.writeHead(403).end(); return; }
