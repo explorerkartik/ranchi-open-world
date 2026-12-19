@@ -51,7 +51,7 @@ body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--body);overf
 #plist{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px}
 #plist .b{text-align:left;text-transform:none;letter-spacing:.02em;font-size:14px}
 #plist .b small{display:block;color:var(--muted);font-weight:400;font-size:11px}
-#bmwrap{position:relative;max-width:min(92vw,calc(100dvh - 142px));margin:0 auto}
+#bmwrap{position:relative;max-width:min(92vw,calc(100dvh - 190px));margin:0 auto}
 #bigmap .b{padding:9px 5px;font-size:11px;letter-spacing:0}#bm{width:100%;display:block;border-radius:8px;background:#0c0f20;cursor:crosshair}
 #bmnote{color:var(--muted);font-size:13px;margin:10px 0}
 .close{position:absolute;right:0;top:0}
@@ -96,6 +96,7 @@ button.go{margin-top:14px;background:var(--saffron);color:#1a1405;border:0;borde
 <div class="hud" id="mapwrap"><canvas id="map" width="264" height="264"></canvas></div>
 <div class="hud" id="mission"><span>Litti Chokha</span><b id="cnt">0/10</b><div id="timer">0:00</div></div>
 <div class="hud" id="speed"><span id="spd">0</span><small>km/h</small></div>
+<div class="hud" id="signalHud" hidden style="top:clamp(86px,22%,200px);left:50%;transform:translateX(-50%);background:#0e192bee;border:2px solid;border-radius:9px;padding:7px 10px;font:bold 13px Arial;white-space:nowrap"></div>
 <div class="hud" id="toast"></div>
 <div class="hud" id="hint">WASD move · Shift run · Space jump/brake · V character · B face · C call · F enter/exit · M map</div>
 <div class="btns" id="menu"><button class="b" id="lights" hidden>L · Lights</button><button class="b" id="radio" hidden>R · Music</button><button class="b" id="bPlaces" type="button">Places</button><button class="b" id="bMap" type="button">Map</button></div>
@@ -107,13 +108,15 @@ button.go{margin-top:14px;background:var(--saffron);color:#1a1405;border:0;borde
 </div>
 <div id="bigmap" hidden>
   <div id="bmwrap"><button class="b close" id="mClose" type="button">Close</button><div style="display:flex;gap:5px;margin-bottom:8px"><button class="b" id="streetView">Street</button><button class="b" id="cityView">City</button><button class="b" id="regionView">Full</button><button class="b" id="planView" aria-pressed="false">2037</button></div>
+    <input id="lookup" type="search" placeholder="Search roads, shops & places" aria-label="Search map" autocomplete="off" style="box-sizing:border-box;width:100%;padding:8px;margin:0 0 6px;border:0;border-radius:6px;font-size:16px">
+    <div id="results" style="position:absolute;z-index:2;width:100%;max-height:38vh;overflow:auto;background:#111a29;touch-action:pan-y"></div>
     <canvas id="bm" width="1000" height="1000"></canvas>
-    <div id="bmnote">Ranchi · North ↑ · Tap to travel · 2037 = proposed routes</div></div>
+    <small style="display:block;margin-top:4px">Names © <a style="color:#94dceb" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors · ODbL</a></small><div id="bmnote">Ranchi · North ↑ · Tap to travel · 2037 = proposed routes</div></div>
 </div>
 
 <div class="card" id="start">
   <div class="box">
-    <div class="tag">Phase 01 · City Drive · 11</div>
+    <div class="tag">Phase 01 · City Drive · 12</div>
     <h1>RAN<em>CHI</em></h1>
     <p>Paidal ghoom, gaadi chala, Ring Road pe daud. 10 litti chokha dhundh. Dost bhi isi city mein dikhenge.</p>
     <div class="keys">
@@ -318,6 +321,7 @@ function applyPlan(m){
  m.water=m.water.filter(p=>p.length>=6).concat(shores);
  const pins={'Ranchi Lake':[1754,1511],'Kanke Dam':[1610,1147],'Hatia Dam':[1020,2418],'Birsa Munda Airport':[1924,2093],'Ranchi Junction':[1915,1724]};
  for(let p of m.places){
+  if(p.name==='Ranchi University'){p.x=1488;p.z=-3082}
   if(pins[p.name])[p.x,p.z]=survey(pins[p.name]);
   if(p.name==='Hatia Dam')p.name='Dhurwa Dam (Hatia)';
   if(p.name==='Firayalal Chowk'){
@@ -1565,6 +1569,88 @@ function roadBoard(){
  });
  return {g,faces}
 }
+// Game rules only. The cameras do not record images or send any data.
+const LIMIT=40,signalColors=['#ff4048','#ffc134','#18ed91'];
+function phase(q,axis,seconds){
+ let t=(seconds+q.index*7+axis*16)%32;
+ return t<12?2:t<15?1:0
+}
+function installSignals(q){
+ let arms=[];
+ // Project each approach onto a circle around the junction. Collapse parallel lanes.
+ for(let i=0;i<72;i++){
+  let a=i*PI/36,r=nearestRoad(q.x+Math.sin(a)*27,q.z+Math.cos(a)*27,2);
+  if(!r)continue;
+  let dx=r.x-q.x,dz=r.z-q.z,d=Math.hypot(dx,dz);dx/=d;dz/=d;
+  if(Math.abs(dx*r.hx+dz*r.hz)<.65||arms.some(b=>b.dx*dx+b.dz*dz>.84))continue;
+  let k=Math.sign(dx*r.hx+dz*r.hz),hx=k*r.hx,hz=k*r.hz;
+  for(let side of [1,-1])for(let t of [0,4,-4,8,12]){
+   let x=r.x+hx*t+side*hz*(r.width/2+1.25),z=r.z+hz*t-side*hx*(r.width/2+1.25);
+   if(paved(x,z)||inWater(x,z)||arms.some(b=>b.dx*dx+b.dz*dz>.84))continue;
+   arms.push({x,z,dx,dz,hx,hz,side});break
+  }
+ }
+ if(!arms.length){
+   let r=nearestRoad(q.x,q.z,90);
+   if(r)for(let k of [-1,1]){
+    let dx=k*r.hx,dz=k*r.hz;
+    arms.push({x:r.x+dx*23+dz*(r.width/2+1),z:r.z+dz*23-dx*(r.width/2+1),dx,dz,hx:dx,hz:dz,side:1})
+   }
+ }
+ q.arms=arms;
+ for(let a of arms){
+  a.axis=Math.abs(a.dx*arms[0].dx+a.dz*arms[0].dz)>.7?0:1;
+  if(flat)continue;
+  let g=a.g=new THREE.Group();scene.add(g);g.visible=false;
+  g.position.set(a.x,0,a.z);g.rotation.y=Math.atan2(a.hx,a.hz);
+  let u=-a.side*2.4;
+  function block(w,h,d,c,x,y,z){return hm(new THREE.BoxGeometry(w,h,d),c,x,y,z,g)}
+  hm(new THREE.CylinderGeometry(.085,.13,6.65,10),0x384251,0,3.33,0,g);
+  for(let i=0;i<3;i++)block(.25,.21,.25,0xffb329,0,.4+i*.48,0);
+  block(2.55,.14,.16,0x475466,u/2,6.55,0);
+  block(.74,1.93,.3,0x151d23,u,5.69,0);
+  a.bulbs=signalColors.map((c,i)=>{
+   let y=6.26-i*.57;
+   block(.59,.05,.45,0x18212a,u,y+.255,.25);
+   let b=new THREE.Mesh(new THREE.CircleGeometry(.218,16),new THREE.MeshBasicMaterial({color:c}));
+   b.position.set(u,y,.16);g.add(b);return b
+  });
+  // Hood, camera body, optical lens and flash.
+  block(.65,.14,.23,0x29343a,-a.side*.28,4.15,0);
+  block(.51,.41,.78,0xd7dadb,-a.side*.53,4.42,.14).rotation.x=.13;
+  block(.58,.065,.92,0xfafafa,-a.side*.53,4.64,.16).rotation.x=.13;
+  hm(new THREE.CylinderGeometry(.135,.13,.18,12),0x101825,-a.side*.53,4.36,.54,g).rotation.x=PI/2;
+  a.flash=block(.22,.12,.06,0xffffff,-a.side*.53,4.58,.56);a.flash.material=new THREE.MeshBasicMaterial({color:0xffffff});a.flash.visible=false
+ }
+}
+function traffic(x,z,now){
+ let focus=null,dist=Infinity;
+ for(let q of squares){
+  let d=Math.hypot(x-q.x,z-q.z);
+  for(let a of q.arms){
+   if(a.g)a.g.visible=d<200;
+   if(d>=200)continue;
+   let state=phase(q,a.axis,now/1000);
+   if(a.state!==state&&a.g)a.bulbs.forEach((b,i)=>b.material.color.set(i===state?signalColors[i]:'#292e31'));
+   a.state=state;
+   if(a.flash)a.flash.visible=now<q.flashUntil
+  }
+  if(d>90){q.caught=false;q.notice=0;q.flashUntil=0}
+  if(d<dist&&d<85&&q.arms.length){focus=q;dist=d}
+ }
+ let hud=$('signalHud');hud.hidden=!focus;
+ if(!focus)return;
+ let q=focus,dx=x-q.x,dz=z-q.z;
+ let arm=q.arms.reduce((a,b)=>dx*b.dx+dz*b.dz>dx*a.dx+dz*a.dz?b:a);
+ let speed=mode==='car'?Math.round(Math.abs(car.v)*3.6):0;
+ if(dist<=35&&speed>LIMIT&&!q.caught){
+   q.caught=true;q.flashUntil=now+260;q.notice=now+2400;q.speed=speed
+ }
+ let i=arm.state;
+ hud.style.borderColor=signalColors[i];
+ hud.textContent=['🔴 STOP','🟡 SLOW','🟢 GO'][i]+'  ·  '+(now<q.notice?'CAMERA ⚡ '+q.speed+' / '+LIMIT+' km/h':'CAM '+LIMIT+' km/h')
+}
+
 function showBoards(x,z){
  if(flat||!squares.length)return;
  let all=[],i=Math.floor(x/100),j=Math.floor(z/100);
@@ -1946,6 +2032,11 @@ function drawStreet(px,pz){
     var q=toMap(x-px,z-pz,scale);
     g.fillStyle=color;g.beginPath();g.arc(q[0],q[1],r,0,Math.PI*2);g.fill();
   }
+  for(let q of squares)for(let a of q.arms){
+    if(Math.hypot(px-a.x,pz-a.z)>180)continue;
+    dot(a.x,a.z,'#151b25',9);dot(a.x,a.z,signalColors[a.state??0],6);
+    let pos=toMap(a.x-px,a.z-pz,scale);g.fillStyle='white';g.fillText('CAM',pos[0],pos[1]-12)
+  }
   others.forEach(function(o){dot(o.group.position.x,o.group.position.z,'#7dffc2',6);});
   pickups.forEach(function(k){if(!k.got){dot(k.x,k.z,'#ff881f',10);dot(k.x,k.z,'#ffedab',5);}});
   if(car.present){
@@ -2004,12 +2095,33 @@ function traceMap(p){
  bg.beginPath();
  for(let i=0;i<p.length;i+=2)bg[i?'lineTo':'moveTo']((p[i]-bmOx)*bmScale,(p[i+1]-bmOz)*bmScale)
 }
+// Named OSM features around the supplied viewport. Way labels use approximate centres.
+const localNames=[["Radium Road",1660,-3926,null],["SBI ATM",1693,-2058,null],["Ranchi Civil Court.",1417,-3763,null],["Mico-Bosch",1674,-3025,null],["State Bank of India",451,-3289,null],["PUC Certificate Point",1408,-3854,null],["Ranchi",1578,-2889,null],["Debuka Nursing Home",2710,-3577,null],["Gatri Complex",2402,-2701,null],["ICICI ATM",684,-3840,null],["Milk Dairy(Sudha & Megha Milk)",1576,-2766,null],["Wood Craft",1498,-3370,null],["Blackberry",1500,-3354,null],["City Style",1530,-2653,null],["Kali Mandir",1816,-2447,null],["New bihar medical store",1408,-3100,null],["Wedding card stationar and printers",1391,-3031,null],["Kailash And Company",1406,-3088,null],["KISHORGANJ CHOCK",442,-3338,null],["Primer Store",1543,-2747,null],["Paul Jewellers",1542,-2740,null],["PURANI RANCHI",421,-2583,null],["RTI building",1498,-3864,null],["Dental Hospital",1536,-3897,null],["Home Select",1517,-3903,null],["Hotel Surya",1509,-3897,null],["BSNL Office",1436,-2943,null],["Ranchi GPO",1418,-2953,null],["Ranchi Womens College, Arts Block",2407,-3620,null],["Sunraj Residency Hotel",1400,-3898,null],["Dwivedi Tower",1451,-3897,null],["HDFC Bank",1459,-3188,null],["United Bank of India",1408,-2969,null],["Raj Residency",1492,-3897,null],["Khadi",1436,-3239,null],["NOKIA",1509,-3354,null],["Wine Shop",1467,-3866,null],["Cafe Coffee Day",1537,-3522,null],["Pragya Kendra",1584,-3669,null],["D C Office",1502,-3675,null],["Punjab National Bank",1610,-2922,null],["R B I",1540,-3777,null],["Natary Club",1509,-3787,null],["Shashtri Market",1475,-2929,null],["Police Station",1529,-2440,null],["Anjuman Plaza",1459,-2385,null],["Sartaj hotel",1702,-1868,null],["Kundan Jewellers",1462,-2355,null],["Hanuman Mandir",1562,-2319,null],["S.B.I A.T.M",1699,-1891,null],["Reliance Footprint",1574,-2213,null],["Tripti Jewellers",1559,-2283,null],["Federal Bank",1573,-2187,null],["Capitol Hill",1460,-2063,null],["UCO Bank",1165,-3850,null],["Suzuki",1136,-3867,null],["Manyawer",1698,-1913,null],["sonali Leather",1700,-1961,null],["Tripati Jeweller",1654,-1958,null],["Sonali Leathers",1540,-2616,null],["Bank of India",633,-3850,null],["Prasantham Complex",2205,-3974,null],["Resident of Dy.S.P city",2154,-3737,null],["Resident of C.J.M Ranchi",2198,-3709,null],["Mangla Enclave",2321,-3801,null],["Poddar Institute",2314,-3813,null],["Old Ranchi Central jail area.",2046,-3665,null],["Temple of Durga Maa",1927,-3694,null],["Nirmal Mahto Chowk",1923,-3779,null],["Bus Stop",2111,-3710,null],["Old sercit house",1896,-3853,null],["Sercit house.",1807,-3893,null],["Workers House",1839,-3905,null],["Xerox shop",1766,-3832,null],["Club house",1873,-3694,null],["Bajrangi Book Stall",2618,-3478,null],["Sonali Sweets",2447,-3571,null],["Kripal Darshan",1933,-3966,null],["A.K.Sarkar(Upadhayksh,Rajya Yogna Parisad)",1918,-3938,null],["SARASWATI STATIONARY",2131,-3750,null],["EAST JAIL ROAD CHOWK",2307,-3608,null],["Shereya Book Stall",2332,-3589,null],["PARIJAT HALL",2839,-3290,null],["Reliance Fresh",2625,-3475,null],["New mediciner",2372,-3573,null],["Johar Maamu",2459,-3529,null],["KADAMBARI",2282,-3633,null],["RITESH BHANDAR",2288,-3637,null],["Pazeb dance academy",2370,-3637,null],["Falak Mantion",2791,-2607,null],["Cyber Cafe",2335,-3772,null],["Anupurna Chowk",2423,-3898,null],["Shiv Mandir",2425,-3898,null],["Cafeteria",2425,-3900,null],["Panipuri",2421,-3900,null],["Smosaa Stall",2422,-3902,null],["Shop market",2426,-3902,null],["Bishop Bahu Bazar",2765,-2642,null],["R.K.XEROX",2360,-3580,null],["GYAN GANGA BOOK STORE",2371,-3574,null],["THYRO CARE",2355,-3533,null],["PEARL SKIN CLINIC",2359,-3547,null],["UNISEX FASHION TATTOO",2365,-3570,null],["NEEV TUTORIAL CLASSES (ALOK'S)",2364,-3560,null],["Ursuline Art Store",2124,-2762,null],["Satia Bhart",2043,-2675,null],["Street one",2173,-2674,null],["Pani puri",2285,-2685,null],["Office Depot",2316,-2715,null],["PARAM COMPUTER CENTRE",2315,-3591,null],["Hotel Gujarat",1515,-2550,null],["Rashmi Bridal Collections",1802,-2178,null],["Kali Mandir",1605,-2495,null],["Jaysankar Controol Room",956,-3046,null],["Masjide Akra",2091,-2262,null],["GURUDAWRA",1999,-2332,null],["Ranchi Womens College",2059,-3948,null],["ply Dukan Rmh paa",1224,-2711,null],["HARIOM TOWER",2275,-3636,null],["Canara Bank",2283,-3047,null],["SolFinder Research",2803,-3332,null],["Delhi Hardware",1478,-2729,null],["Kanak Paying Guest",2798,-3336,null],["Nagarmal Modi Seva Sadan Hospital Blood Bank",778,-2986,null],["Prabhawathi Hospital",2242,-3129,null],["The Kashyap Memorial Eye Hospital - Ranchi",2851,-2633,null],["Kamal Eye Clinic",2683,-3486,null],["Sisir Seva Kendra",2205,-3183,null],["Sahu Nursing Home, Ranchi",1545,-3965,null],["Jeevan Jyoti Health Centre",1078,-3509,null],["Well View Health Reasearch Nursing Centre",1511,-3985,null],["Rjsior Hospital",2156,-3007,null],["Jinwani Hospital",2471,-2994,null],["Viraj Nursing Home",1604,-3160,null],["Dukan For Rent",1120,-2699,null],["Anjuman Hospital",1870,-1793,null],["Hopewell Hospital",2069,-2006,null],["Rafat Clinic",792,-1879,null],["Amrita Nursing Home",2651,-3608,null],["Vellore Children Hospital",2266,-3282,null],["Dr. Bhagat Dental Clinic and Research Centre",1591,-3914,null],["Rohini Dental Clinic and Implant Centre",2687,-3523,null],["Esthetix Dental Clinic",402,-3868,null],["Prashanti Dental Centre",2781,-3214,null],["Retina Clinic",2659,-3105,null],["Dr. Ajit Sahay Children's Hospital",1487,-3910,null],["Nagar Nigam Devkamal Hospital",658,-3892,null],["Orchid Medical Centre Hospital",2441,-3022,null],["Dr. Mukti Sharan Hospital",2725,-2974,null],["Laxmi Clinic",760,-3808,null],["City Dental Care",2668,-3564,null],["Dr. Sudhir Ranjan Clinic",1874,-3055,null],["Adarsh Clinic",2846,-3169,null],["Kalpana Clinic",2868,-2890,null],["Dr. Arvind Kumar",2246,-3221,null],["Lance Naik Albert Ekka",1578,-2884,null],["Chadri",2384,-3874,null],["Konka",2748,-2418,null],["King Furniture",1493,-3452,null],["Masjid E Hera",2839,-2514,null],["INDIAN OIL",488,-3390,null],["Kotak Mahindra Bank Ranchi Ratu Road Branch",495,-3860,null],["Electric Vehicle Charging Station",1696,-3099,null],["Harsh Optical",1756,-2982,null],["Nayan - Sukh Opticians",1765,-2980,null],["Uniqueen Collection",1576,-2906,null],["Health Home",1575,-2907,null],["Axis Bank",1820,-3012,null],["Indian Oil",2253,-3052,null],["Bharat Medical Hall",1566,-2897,null],["Hot Chips",1751,-2983,null],["Galaxy Dental Clinic",2058,-3060,null],["Krishna Fabrics",2058,-3064,null],["New Market Autorickshaw Stand",749,-3864,null],["Ranchi Book Depot",1343,-3021,null],["Crown Book Depot",1375,-3013,null],["Agarwal Books",1296,-3068,null],["Mantu Book Store",1293,-3056,null],["MotoGP Helmet",1636,-1927,null],["DGN HELMET",1616,-2098,null],["Chawla Auto Centre",1643,-2094,null],["Automobiles Solution",420,-3883,null],["Rajasthan Tyres",1196,-2974,null],["Royal Tyre Centre",1202,-2982,null],["Vishal Tyre",1189,-2967,null],["McDonald's",2379,-3572,null],["Lalpur Police Station",2635,-3064,null],["India post",1834,-2116,null],["Baba Digital Lab",1949,-3035,null],["PVR Cinemas",2264,-3711,null],["PJP Cinema",523,-3819,null],["Sarjana Store",1567,-2717,null],["Nora Photo Lab",1574,-2672,null],["Punjabi Kitchen",2891,-2663,null],["Jashn The Restaurant",2760,-2648,null],["Astitva Complex",941,-3588,null],["Rehan",1619,-2860,null],["Delhivery Courier and Cargo",1566,-3542,null],["Ranchi Lake (Bada Talab)",883,-2617,null],["LINE TANK TALAB",1708,-3209,null],["Chutia road",1870,-2168,0.87],["Firayalal Chowk Junction",1578,-2885,-1.41],["Hazaribagh Road",2124,-3017,-0.12],["Sastri Market Main Road",1481,-2936,0.53],["RATAN TAKIES",2142,-2616,-1.43],["Dipti Para Road",1647,-3916,-0.52],["Harmu Road",442,-3374,-0.89],["Kutcheri Road",1497,-3451,-1.35],["Upper Bazar Road",944,-3852,-0.51],["Circular Road",1950,-3760,0.43],["Dharna Road",1142,-3916,1.22],["Governer House",903,-3890,null],["Harmu",327,-1992,null],["MARWARI COLLEGE",993,-2321,null],["Police Headquater",1453,-3687,null],["Seva Sadan",758,-2997,null],["Vardaman Compound",2733,-3599,-1.38],["Vocational Deppartment",966,-2325,null],["St, Xavier College",1676,-2606,null],["St. Margrate School Premises",2654,-1847,null],["Santevita Hospital",1712,-2977,null],["Vishal Mega Mart",400,-3521,null],["Pahadi Mandir",253,-3475,null],["Sadar Hospital",1739,-2814,null],["Marwari Womens College",1076,-2906,null],["Pahari Mandir Road",350,-3395,0.45],["Minakshi Cinema",246,-3875,null],["Pay & Use Toilet",1603,-2862,null],["Bishwanath Girls Hostel",1535,-3425,-0.07],["Krishna Inn",721,-3807,null],["Car Parking",1585,-2816,null],["Lalji Hirji",1317,-2749,0.08],["Vishnu Gali",1363,-2629,0.13],["GIRDHAR PLAZA",564,-3804,null],["New Market",711,-3887,null],["RUKMANI TOWER",556,-3782,null],["Upper Bazar Road",835,-3569,1.18],["Entrance To Sadar Hospital",1652,-2739,-1.5],["Radhe Shyam Gali",1410,-2584,0.15],["Daily Market",1500,-2506,null],["ADDIDAS SHOWROOM",635,-3787,null],["Marwari Bhawan",459,-3669,null],["Digambar Bhawan",483,-3623,null],["Bank Of India, Main Branch & Shopping Complex",1537,-2871,null],["Piska More",392,-3703,0.17],["M Bazaar",1541,-2836,null],["Harit Bhawan",453,-3477,null],["BUS STOP",535,-3648,-1.17],["Shanti Complex",1530,-2803,null],["Allahabd Bank",1527,-2779,null],["Upper Bazar Road",800,-3167,0.31],["Paul Gold Jewellers",1527,-2756,null],["Ram Mandir",519,-3256,null],["ACTION SHOWROOM",366,-3221,null],["Gadi Khana",369,-3327,null],["SHANI MANDIR",458,-3301,null],["Shri Ram Mandir",1587,-2713,null],["Bimalanand Tower",1628,-2705,null],["Bar Association Road",1484,-3817,0.37],["Kumhar Toli",281,-3037,0.46],["Audotorium",992,-2317,null],["Marwari Women's College Road",1133,-2761,-1.54],["Seva Sadan Bada Talab Road",730,-2585,1.05],["Netaji Park",1456,-3856,null],["Firayalal Shopping Complex",1568,-2939,null],["Durga Badi",1540,-2943,null],["PANCHWATI PLAZA",1530,-3452,null],["Shivganj",288,-2793,0.33],["Orient Bank Of Commerce",1484,-3264,null],["Ranchi University",1488,-3082,null],["Vishnu Puri Vardhman Compound 1",2539,-3724,-1.2],["DEVI MANDAP",415,-3210,null],["Le Desire Complex",2436,-3591,null],["Sony Centre",1434,-3249,null],["Big Mart",1437,-3275,null],["JJ Road",1233,-2997,-0.03],["DURGA MANDIR & SAI MANDIR",322,-3965,null],["ICICI",250,-2844,null],["Piese Road",1756,-2159,0.38],["Hinpidi Gali",1461,-1839,0.28],["DIMSUM",2338,-3556,null],["FURNITURE WORKSHOP",2374,-3526,null],["Hari Om Tower",2434,-3522,null],["Shiv Sadan Apartment",2418,-3956,null],["Kali mandir road , Burdwan Compound",2628,-3604,-1.42],["HARIMATI MANDIR (KALI MANDIR)",2644,-3545,null],["Mahatma Gandhi Road",1572,-2587,1.45],["(Underconstruction) Pvt. Polytechnic College",2201,-3859,null],["SARNA Ground",2239,-3857,null],["Government Women Polytechnic hostel",2215,-3812,null],["New NAGRA Toli street",2148,-3820,-1.32],["New SBI Colony Road",2267,-3896,0.18],["Nucleus Mall",2623,-3736,null],["New Nagra Toli Street",2206,-3780,0.1],["New Nagra Toli",2189,-3972,null],["Public Park",1984,-3684,null],["Jail talab",1804,-3656,null],["Jatin Chandra Road",2896,-3220,-1.23],["Modi company",2389,-3556,null],["A.K.Sarkar (Upadhayaksh,Rajya Yogna Parisad)",1926,-3873,null],["Landmark Hotel",2881,-3236,null],["Rashtriya prathmik vidyalaya,lalpur",2403,-3711,null],["St Annes Girls' Hostel",2513,-3553,null],["NAGRA TOLI ROAD",2390,-3658,-1.29],["Computer Solutions",2381,-3758,null],["RESIDENTIAL OF HARI OM TOWER",2387,-3447,null],["Nagra Toli street road",2332,-3762,0.13],["76 CIRCULAR ROAD",2293,-3516,-1.26],["Aanand Vatika",2569,-3518,null],["Sure Success Centre Academy",2553,-3526,null],["The raymond shop",2636,-3468,null],["Apsara Hotel",2721,-3354,null],["Mahendr Prashad College",2480,-3499,null],["PARIJAT Hall",2718,-3417,null],["Aditi girls hostel",2323,-3520,null],["JILA PRABHAND KARYALAY",2143,-3656,null],["Fortune games $ Jewellery",2536,-3495,null],["KAVERI RESTAURENT",2661,-3455,null],["ALLAHABAD BANK",2638,-3419,null],["Eeast point school",2657,-3404,null],["Supplement shop",2702,-3382,null],["Deli Market",1517,-2547,null],["Bara Lal Street",1026,-3011,0.44],["Zila School road",1371,-2897,-1.48],["Bishop's School",2875,-1823,null],["St Barnabas Hospital",2301,-1782,null],["St. Paul's College.",2831,-1840,null],["Kali Babu Street",1194,-3717,-1.49],["Jagat Pal Street",1267,-3586,0.2],["Ccl Road",1085,-3952,-1.02],["Upper Bazar Road",1209,-3202,0.66],["Morahabadi Road",1765,-3264,-1.3],["Green Park",1593,-3872,null],["P.P. Compound",1283,-1864,-1.12],["MARWARI COLLEGE ROAD",1025,-2172,-1.29],["Nizam Nagar",507,-2056,0.34],["Purani Ranchi",431,-2357,-1.11],["Kishoreganj Road Number 1",249,-2915,null],["Ranglal Jalan Road",894,-3000,-1.27],["Ganesh Narayan Sabu Chowk",732,-2962,0.21],["Nur Nagar",282,-2247,0.62],["Mojahid Nagar",647,-1949,0.21],["Mojahid Nagar, Hindpiri",662,-2017,0.33],["B.T Road",583,-3052,-1.39],["Parwati Girls Hostel",2276,-3561,null],["Hostal",2425,-3883,null],["Millat Colony",2870,-2504,null],["St Alloyes Primary School",2243,-2735,null],["St Alloyes High School",2313,-2656,null],["St Anna",2356,-2759,null],["Temple",1606,-3841,null],["Purulia Road",2240,-2693,0.06],["Ursuline Convent Inter College",2024,-2759,null],["Ranchi Zila School",1295,-2842,null],["Zila School Ground",1191,-2839,null],["Hanuman Mandir",1538,-2553,null],["Bangla School",1205,-2558,null],["Ranchi Telephone Exchange",1049,-2833,null],["Bhartiya Yuvak Sangh",881,-3300,null],["IDBI Bank",1702,-1888,null],["Iqra Masjid",1644,-1801,null],["LeatherWorld",1704,-1826,null],["Guru Dwara",1600,-2306,null],["Kashmir Vastralaya",1594,-2346,null],["Urdu Library",1586,-2394,null],["Saint Mary's Cathedral",2100,-2640,null],["Bharat Petroleum",1423,-3187,null],["Sri Tricone Hawankund Mandir",1412,-3151,null],["Gopal Complex",1496,-3231,null],["Hotel Ganga Ashram",1540,-3513,null],["BIHAR CLUB",1546,-3565,null],["Reserve Bank of India",1558,-3822,null],["Jharkhand Public Service Commission",1816,-3761,null],["Employment Exchange office.",1770,-3810,null],["Ranchi Women's College",2043,-3822,null],["Science Block",2003,-3793,null],["Deepshikha Adivasi Baalika P.G Hostel",2111,-3857,null],["Examination Department",2001,-3832,null],["Bhagirathi Hostel",1970,-3843,null],["Akansha Hostel",2012,-3885,null],["Sarna Hostel",2014,-3930,null],["Adivasi Hostel",1994,-3982,null],["PG Hostel",1979,-3891,null],["Jagannath tower",2601,-3514,null],["Shiv Mandir",2608,-3453,null],["Bachan TO Jaysankar Control Room(4F)",753,-3007,null],["Firayalal TO Capital Hill (6F)",1611,-2288,null],["Firayalal To Lalpur to Pantalunce (6F)",2025,-2984,null],["Sri Tara Appartment",1447,-3935,null],["Street Hindpiri Ranchi",1963,-2302,null],["Kotwali Police Station",1259,-2947,null],["Campus Apartment",1300,-2931,null],["Mahila Thana Campus",1311,-2963,null],["saheed Smarak",1357,-2954,null],["Marwadi higher secondary school",1330,-3015,null],["Pustak Path",1266,-3035,-1.33],["Digambar Jain Mandir",1222,-2971,null],["Kotwali Thana Ranchi",1274,-2964,null],["Ratu Road",456,-3915,0.21],["Provat Tower",2838,-3291,null],["Agrashan Path",485,-2972,0.21],["Kanke Road",688,-3914,-1.33],["HARMU CHOWK",665,-3862,null],["Milan Chowk",2230,-3637,null],["4th Hostel",2061,-3863,null],["Chandra Shekhar Azad Chowk",1563,-2729,null],["Albert Ekka Chowk",1568,-2896,null],["Kutchery Chowk",1592,-3878,null],["Mall of Ranchi",522,-3824,null],["New Market Auto Rickshaw Stand",760,-3863,null],["CCL HQ Convention Center",1211,-3950,null],["Civil courts Ranchi New Building",1224,-3685,null],["Vendor Market",1386,-3340,null],["R.Ali's Grand Mall",1567,-1950,null]];
+let chosen=null;
+const lookup=$('lookup'),results=$('results');
+function resetSearch(){chosen=null;lookup.value='';results.replaceChildren()}
+for(let id of ['streetView','cityView','regionView','planView'])$(id).addEventListener('click',resetSearch,true);
+lookup.oninput=()=>{
+ let query=lookup.value.trim().toLowerCase();results.replaceChildren();chosen=null;
+ if(!query){drawBig();return}
+ let matches=places.map(p=>[p.name,p.x,p.z]).concat(localNames,districts).filter(a=>a[0].toLowerCase().includes(query));
+ matches.sort((a,b)=>a[0].length-b[0].length);
+ for(let item of matches){
+  let b=document.createElement('button');b.type='button';b.className='b';b.style.cssText='display:block;width:100%;text-align:left;padding:10px;touch-action:pan-y';
+  b.textContent=item[0];b.onclick=()=>{
+    chosen=item;lookup.value=item[0];results.replaceChildren();lookup.blur();
+    planning=regional=false;street=true;drawBig()
+  };results.appendChild(b)
+ }
+ if(!matches.length)results.textContent='No local match'
+};
+lookup.onkeydown=e=>{if(e.key==='Enter')results.firstElementChild?.click();if(e.key==='Escape'){resetSearch();lookup.blur();drawBig();e.preventDefault()}};
 function drawBigBase(){
   var pad=40,w=bounds.x1-bounds.x0||1,h=bounds.z1-bounds.z0||1,W=bm.width;
   bmScale=(W-pad*2)/Math.max(w,h);bmOx=bounds.x0-pad/bmScale;bmOz=bounds.z0-pad/bmScale;
   if(!regional){
-    let span=street?2200:12500;
-    bmScale=W/span;bmOx=(mode==='car'?car.x:P.x)-span/2;bmOz=(mode==='car'?car.z:P.z)-span/2
+    let span=chosen?650:street?(bm.clientWidth<480?1350:2200):12500;
+    bmScale=W/span;bmOx=(chosen?chosen[1]:mode==='car'?car.x:P.x)-span/2;bmOz=(chosen?chosen[2]:mode==='car'?car.z:P.z)-span/2
   }else{bmOx=(bounds.x0+bounds.x1-W/bmScale)/2;bmOz=(bounds.z0+bounds.z1-W/bmScale)/2}
   $('streetView').classList.toggle('on',street);$('cityView').classList.toggle('on',!regional&&!street);$('regionView').classList.toggle('on',regional);
   $('planView').classList.toggle('on',planning);$('planView').setAttribute('aria-pressed',planning);
@@ -2063,26 +2175,14 @@ function drawBig(){
   }
   let occupied=[[0,935,295,1000],[488,488,512,512]];
   bg.font='bold 27px Arial';bg.fillStyle='#fff';
-  let km=street ? 0.5 : regional ? 5 : 2;if(street){bg.fillStyle='#172f42';bg.font='bold 32px Arial'}
-  bg.fillRect(24,971,km*1000*bmScale,4);bg.fillText(street?'500 m':km+' km',24,961);
+  let km=chosen ? 0.1 : street ? (bm.clientWidth<480?0.25:0.5) : regional ? 5 : 2;if(street){bg.fillStyle='#172f42';bg.font=bm.clientWidth<480?'bold 36px Arial':'bold 32px Arial'}
+  bg.fillRect(24,971,km*1000*bmScale,4);bg.fillText(street?(km*1000)+' m':km+' km',24,961);
   if(street&&!MAP.demo){
-    // Approximate local labels around Firayalal. No changes to driving geometry.
-    for(let [name,X,Z,angle] of [
-      ['Kutchery Road',1440,-3240,-1.36],['Morabadi Road',1815,-3400,-1.38],
-      ['Hazaribagh Road',2240,-3020,-.03],['Purulia Road',2240,-2680,.04],
-      ['Main Road',1600,-2250,1.32],['Line Tank Talab',1628,-3400,0]
-    ]){
-      let x=(X-bmOx)*bmScale,y=(Z-bmOz)*bmScale;
-      bg.save();bg.font=name.endsWith('Talab')?'bold 18px Arial':'bold 24px Arial';
-      let length=name.endsWith('Talab')?39:bg.measureText(name).width/2;
-      let dx=Math.abs(Math.cos(angle))*length+14,dy=Math.abs(Math.sin(angle))*length+14;
-      if(x>dx&&y>dy&&x<W-dx&&y<W-dy&&!occupied.some(([a,b,c,d])=>x-dx<c&&x+dx>a&&y-dy<d&&y+dy>b)){
-        occupied.push([x-dx,y-dy,x+dx,y+dy]);
-        bg.translate(x,y);bg.rotate(angle);bg.textAlign='center';bg.textBaseline='middle';
-        bg.lineWidth=6;bg.strokeStyle='#fffdf1';if(name.endsWith('Talab')){bg.strokeText('Line Tank',0,-9);bg.strokeText('Talab',0,10)}else bg.strokeText(name,0,0);
-        bg.fillStyle=name.endsWith('Talab')?'#136690':'#493b29';if(name.endsWith('Talab')){bg.fillText('Line Tank',0,-9);bg.fillText('Talab',0,10)}else bg.fillText(name,0,0)
-      }
-      bg.restore()
+    if(chosen){
+      bg.fillStyle='#ce303e';bg.beginPath();bg.arc(500,500,15,0,7);bg.fill();
+      bg.fillStyle='#14233c';bg.fillRect(120,419,760,50);bg.fillStyle='white';
+      bg.save();bg.textAlign='center';bg.fillText(chosen[0],500,455,735);bg.restore();
+      occupied.push([120,418,880,471])
     }
   }
   function priority(p){return /Albert Ekka|Airport|Dam|Ranchi Lake|Junction/.test(p.name)?0:p.kind==='chowk'?1:2}
@@ -2097,11 +2197,28 @@ function drawBig(){
       occupied.push([l-3,t-3,l+w+3,t+35]);bg.fillStyle='#081325e8';bg.fillRect(l,t,w,32);bg.fillStyle='#fff';bg.fillText(name,l+7,t+24);break
     }
   }
+  if(street&&!MAP.demo){
+    bg.save();bg.textAlign='center';bg.textBaseline='middle';bg.lineWidth=5;
+    let rank=a=>/talab|park|university|mahatma gandhi|kutcheri|hazaribagh|purulia|morahabadi|ratan takies|upper bazar|circular road/i.test(a[0])?0:a[3]!=null?1:2;
+    for(let item of localNames.slice().sort((a,b)=>rank(a)-rank(b))){
+      let [name,X,Z,angle]=item,x=(X-bmOx)*bmScale,y=(Z-bmOz)*bmScale;
+      if(x<0||x>W||y<0||y>W||chosen?.[0]===name||places.some(p=>p.name===name&&Math.hypot(X-p.x,Z-p.z)<120))continue;
+      let road=angle!=null;
+      bg.font=bm.clientWidth<480?'bold 31px Arial':road?'bold 23px Arial':'bold 21px Arial';
+      let half=bg.measureText(name).width/2;
+      let dx=Math.abs(Math.cos(angle))*half+14,dy=Math.abs(Math.sin(angle))*half+14;
+      if(x<dx||y<dy||x>W-dx||y>W-dy||occupied.some(([a,b,c,d])=>x-dx<c&&x+dx>a&&y-dy<d&&y+dy>b))continue;
+      occupied.push([x-dx,y-dy,x+dx,y+dy]);
+      bg.save();bg.translate(x,y);bg.rotate(angle||0);
+      bg.strokeStyle='#fffcf2';bg.strokeText(name,0,0);bg.fillStyle=road?'#4c361f':'#14516a';bg.fillText(name,0,0);bg.restore()
+    }
+    bg.restore()
+  }
   others.forEach(function(o){bg.fillStyle='#7dffc2';bg.beginPath();bg.arc((o.group.position.x-bmOx)*bmScale,(o.group.position.z-bmOz)*bmScale,5,0,7);bg.fill();});
   var ex=mode==='car'?car.x:P.x,ez=mode==='car'?car.z:P.z;
   bg.fillStyle=street?'#006aff':'#fff';bg.strokeStyle=street?'#fff':'#000';bg.lineWidth=3;bg.beginPath();bg.arc((ex-bmOx)*bmScale,(ez-bmOz)*bmScale,8,0,7);bg.fill();bg.stroke();
 }
-function toggleMap(){var b=$('bigmap');b.hidden=!b.hidden;if(!b.hidden)drawBig();}
+function toggleMap(){resetSearch();var b=$('bigmap');b.hidden=!b.hidden;if(!b.hidden)drawBig();}
 bm.addEventListener('click',function(e){
   if(planning)return;
   var r=bm.getBoundingClientRect(),x=(e.clientX-r.left)/r.width*bm.width/bmScale+bmOx,z=(e.clientY-r.top)/r.height*bm.height/bmScale+bmOz;
@@ -2125,6 +2242,10 @@ function updateLoc(x,z){
     let d=Math.hypot(p.x-x,p.z-z);if(d<bd){bd=d;best=p}
   }
   let road=nearestRoad(x,z,12);
+  if(!MAP.demo&&bd>=35){
+   let nearest=65;
+   for(let [n,X,Z] of localNames){let d=Math.hypot(X-x,Z-z);if(d<nearest){zone=n;nearest=d}}
+  }
   if(nearby(x,z).some(r=>r.ring&&distanceTo(r,x,z)<10))zone='Ring Road';
   $('zone').textContent=zone==='Ranchi'?'Ranchi · Jharkhand':zone+' · Ranchi';
   locEl.textContent=bd<110?best.name:road?(road.width>=12?'Main road':road.width>=9?'City road':'Local street'):'Off road';
@@ -2240,6 +2361,7 @@ ground.position.set(tx,-0.02,tz);
     updateChunks(tx,tz,2);
     shadow.position.set(tx,baseY+.079,tz);shadow.scale.set(mode==='foot'?.42:1.25,mode==='foot'?.28:2.5,1);shadow.rotation.z=car.h;
     
+    traffic(tx,tz,now);
     var lt=now-lastScan;if(lt>180){lastScan=now;updateLoc(tx,tz);}
     $('speed').style.display=mode==='car'&&!cockpit?'block':'none';
     var a=$('act');a.textContent=mode==='car'?'Utar':(nearCar()?'Baith':'Car bulao');
@@ -2254,7 +2376,7 @@ requestAnimationFrame(frame);
 
 /* ================= boot ================= */
 loadMap().then(function(m){
-  applyPlan(m);prepare(m);addFillBuildings(m);reserveSites(m);roadGuides(m);setupPlaces();
+  applyPlan(m);prepare(m);addFillBuildings(m);reserveSites(m);roadGuides(m);squares.forEach(installSignals);setupPlaces();
   if(!m.demo&&!flat){
     sites.forEach(s=>buildSite(s));
     for(let q of squares)buildSite(q.statue,true)
