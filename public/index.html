@@ -1418,7 +1418,7 @@ function buildSite(s,memorial=false){
 
 // Game junction anchors are approximate. Snap them to mapped road junctions.
 const chowkSeeds=[
- ['Lalpur',3090,-3520],['Kantatoli',4180,-2250],['Kokar',5090,-3240],['Kutchery',1520,-3990],
+ ['Lalpur',3090,-3520],['Kantatoli',4180,-2250],['Kokar',5090,-3240],['Kutchery',1592,-3878],
  ['Ratu Road',-370,-4100],['Harmu',-1300,-1630],['Argora',-1650,-120],['Birsa',-280,2360],
  ['Hinoo',1180,1500],['Doranda',1980,500],['Sujata',2020,-1130],['Bariatu',4610,-5670],
  ['Karamtoli',2730,-4750],['Booty More',6930,-6950],['Bahu Bazar',3200,-1350],
@@ -2416,7 +2416,7 @@ loadMap().then(function(m){
     sites.forEach(s=>buildSite(s));
     for(let q of squares)buildSite(q.statue,true)
   }
-  var start=places.filter(function(p){return /Albert Ekka/i.test(p.name);})[0]||places[0]||{x:0,z:0};
+  var start=m.demo ? (places[0]||{x:0,z:0}) : {x:1592,z:-3878}; // Kutchery Chowk, same anchor as localNames
   var r=nearestRoad(start.x,start.z,200);spawn={x:r?r.x:start.x,z:r?r.z:start.z};
   P.x=spawn.x;P.z=spawn.z;P.mesh.position.set(P.x,0,P.z);
   updateChunks(spawn.x,spawn.z,200);
