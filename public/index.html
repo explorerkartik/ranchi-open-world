@@ -110,7 +110,7 @@ button.go{margin-top:14px;background:var(--saffron);color:#1a1405;border:0;borde
 
 <div class="card" id="start">
   <div class="box">
-    <div class="tag">Phase 01 · City Drive · 08</div>
+    <div class="tag">Phase 01 · City Drive · 08.1</div>
     <h1>RAN<em>CHI</em></h1>
     <p>Paidal ghoom, gaadi chala, Ring Road pe daud. 10 litti chokha dhundh. Dost bhi isi city mein dikhenge.</p>
     <div class="keys">
@@ -1832,7 +1832,8 @@ function frame(now){
       if(len>.05||ride||portrait||jumpY||mode==='car'||lookIdle<.015||Math.abs(lerpAngle(yaw,Math.atan2(site.nx,site.nz),1)-yaw)>.01)arrival=null;
       else{
         
-        camera.position.set(tx+site.nx*6.6,2.3,tz+site.nz*6.6);
+        let distance=camera.aspect<.85&&site.kind==='mall'?13:6.6;
+        camera.position.set(tx+site.nx*distance,2.3,tz+site.nz*distance);
         camera.lookAt(site.x,site.hill?14:site.kind==='mall'?10:site.kind==='chowk'?3.8:7,site.z)
       }
     }
