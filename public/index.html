@@ -51,8 +51,8 @@ body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--body);overf
 #plist{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px}
 #plist .b{text-align:left;text-transform:none;letter-spacing:.02em;font-size:14px}
 #plist .b small{display:block;color:var(--muted);font-weight:400;font-size:11px}
-#bmwrap{position:relative;max-width:min(92vw,78vh);margin:0 auto}
-#bm{width:100%;display:block;border-radius:8px;background:#0c0f20;cursor:crosshair}
+#bmwrap{position:relative;max-width:min(92vw,calc(100dvh - 142px));margin:0 auto}
+#bigmap .b{padding:9px 8px;letter-spacing:0}#bm{width:100%;display:block;border-radius:8px;background:#0c0f20;cursor:crosshair}
 #bmnote{color:var(--muted);font-size:13px;margin:10px 0}
 .close{position:absolute;right:0;top:0}
 .card{position:fixed;inset:0;z-index:7;display:flex;align-items:center;justify-content:center;padding:20px;background:linear-gradient(180deg,rgba(10,12,28,.35),rgba(10,12,28,.86));overflow:auto}
@@ -106,14 +106,14 @@ button.go{margin-top:14px;background:var(--saffron);color:#1a1405;border:0;borde
   <div id="bmwrap" style="max-width:720px"><button class="b close" id="pClose" type="button">Close</button><h2>Places</h2><div id="plist"></div></div>
 </div>
 <div id="bigmap" hidden>
-  <div id="bmwrap"><button class="b close" id="mClose" type="button">Close</button><h2>Ranchi</h2>
+  <div id="bmwrap"><button class="b close" id="mClose" type="button">Close</button><div style="display:flex;gap:5px;margin-bottom:8px"><button class="b" id="cityView">City</button><button class="b" id="regionView">Full</button><button class="b" id="planView" aria-pressed="false">2037</button></div>
     <canvas id="bm" width="1000" height="1000"></canvas>
-    <div id="bmnote">Cyan line Ring Road hai. Map pe kahin bhi tap kar, wahin pahunch jaayega.</div></div>
+    <div id="bmnote">Ranchi · North ↑ · Tap to travel · 2037 = proposed routes</div></div>
 </div>
 
 <div class="card" id="start">
   <div class="box">
-    <div class="tag">Phase 01 · City Drive · 09</div>
+    <div class="tag">Phase 01 · City Drive · 10</div>
     <h1>RAN<em>CHI</em></h1>
     <p>Paidal ghoom, gaadi chala, Ring Road pe daud. 10 litti chokha dhundh. Dost bhi isi city mein dikhenge.</p>
     <div class="keys">
@@ -297,6 +297,41 @@ function distanceTo(s,x,z){
  return Math.hypot(x-s.x1-t*dx,z-s.z1-t*dz)
 }
 function paved(x,z){return nearby(x,z).some(s=>distanceTo(s,x,z)<=s.width/2)}
+// UDHD Jharkhand, Ranchi Master Plan 2037, sheet 2, rotated clockwise.
+// Approximate digitisation at 100 dpi, 1:36000, tied to Albert Ekka.
+function survey(p){return p.map((v,i)=>Math.round((v-(i%2?1489:1834))*9.144+(i%2?-2864:1578)))}
+const shores=[
+ survey([1734,1482,1770,1491,1772,1505,1785,1518,1771,1528,1764,1541,1740,1535,1729,1512]),
+ survey([1514,1175,1571,1122,1648,1079,1688,1092,1716,1127,1706,1149,1686,1143,1664,1198,1672,1225,1657,1261,1647,1221,1610,1237,1616,1197,1595,1176,1535,1187,1512,1200]),
+ survey([893,2323,924,2301,956,2328,933,2260,1006,2360,1024,2359,1041,2310,1014,2273,1100,2280,1114,2221,1080,2205,1088,2161,1055,2140,1097,2077,1127,2175,1161,2170,1132,2226,1117,2506,1155,2525,1146,2557,1016,2596,1038,2527,986,2549,935,2523,970,2508,968,2464,942,2453,903,2388,940,2390,944,2337])
+];
+// Reference only. These lines never enter the driving or collision graph.
+const corridors=[
+ [992,1056,1098,1036,1220,917,1265,643,1324,540,1373,520,1558,497,1840,528,2016,564,2104,510,2187,506,2391,603,2576,649,2855,631,2946,606,3045,675,3082,781,3154,846,3295,914,3322,1030,3418,1152,3366,1245,3314,1410,3225,1564,3102,1615,2985,1619,2850,1738,2723,1797,2630,1875,2590,1991,2651,2124,2765,2288,2790,2508,2763,2681,2714,2713,2560,2684,2220,2696,1994,2729,1802,2700,1584,2783,1410,2676,1124,2666,940,2604,875,2508,873,2355,986,2053,1010,1992,913,1894,873,1771,807,1604,870,1301,852,1167,992,1056],
+ [1064,1915,1130,2015,1265,2097,1362,2085,1402,2090,1464,2068,1544,2113,1571,2076,1640,2024],
+ [1460,2224,1660,2224,1727,2252,1824,2234,1884,2244,1960,2297,1993,2306,2040,2279,2075,2249,2100,2160,2149,1950,2196,1853,2252,1777,2238,1710],
+ [1460,2224,1458,2376,1594,2376,1672,2419,1658,2475]
+].map(survey);
+const airportArea=survey([1645,2024,1717,1976,1780,2061,1823,2020,1896,1982,1945,1889,2140,2020,2090,2210,1990,2290,1870,2228,1760,2160]);
+function applyPlan(m){
+ if(m.demo)return;
+ m.water=m.water.filter(p=>p.length>=6).concat(shores);
+ const pins={'Ranchi Lake':[1754,1511],'Kanke Dam':[1610,1147],'Hatia Dam':[1020,2418],'Birsa Munda Airport':[1924,2093],'Ranchi Junction':[1915,1724]};
+ for(let p of m.places){
+  if(pins[p.name])[p.x,p.z]=survey(pins[p.name]);
+  if(p.name==='Hatia Dam')p.name='Dhurwa Dam (Hatia)';
+  if(p.name==='Firayalal Chowk'){
+   p.name='Dangra Toli Chowk';[p.x,p.z]=survey([1998,1518])
+  }
+ }
+ if(!flat)for(let p of shores){
+  let shape=new THREE.Shape();
+  for(let i=0;i<p.length;i+=2)shape[i?'lineTo':'moveTo'](p[i],-p[i+1]);
+  let lake=new THREE.Mesh(new THREE.ShapeGeometry(shape),new THREE.MeshPhongMaterial({color:0x277891,side:THREE.DoubleSide}));
+  lake.rotation.x=-PI/2;lake.position.y=.001;scene.add(lake)
+ }
+}
+
 function prepare(m){
   streets.clear();
   MAP=m;segs.clear();bmap.clear();
@@ -1416,7 +1451,7 @@ function roadGuides(m){
   }
   if(!anchor)continue;
   if(id){p.x=anchor.x;p.z=anchor.z}
-  if(id>=2)m.places.push(p);
+  if(!m.places.includes(p))m.places.push(p);
   p.index=id;squares.push(p);
   // Reserve a landscaped verge facing the junction rather than obstructing traffic.
   let spot={x:p.x,z:p.z,nx:Math.sin(.38),nz:Math.cos(.38),kind:'chowk'};
@@ -1598,7 +1633,7 @@ function setupPlaces(){
   var list=$('plist');list.innerHTML='';
   places.forEach(function(pl){
     var b=document.createElement('button');b.type='button';b.className='b';
-    b.innerHTML=pl.name+'<small>'+(pl.kind==='ring'?'Ring Road':pl.kind==='lake'?'Lake':pl.kind==='mall'?'Shopping · Main entrance':pl.kind==='temple'?'Mandir':pl.kind==='chowk'?'Chowk':'Jagah')+'</small>';
+    b.innerHTML=(pl.name==='Albert Ekka Chowk'?'Albert Ekka Chowk (Firayalal)':pl.name)+'<small>'+(pl.kind==='ring'?'Ring Road':pl.kind==='lake'?'Lake':pl.kind==='mall'?'Shopping · Main entrance':pl.kind==='temple'?'Mandir':pl.kind==='chowk'?'Chowk':'Jagah')+'</small>';
     b.addEventListener('click',function(){$('places').hidden=true;if(pl.run){
       let away=mode==='car'?pl.run:pl.run-1;
       teleport(pl.x+pl.nx*away,pl.z+pl.nz*away,pl);
@@ -1611,9 +1646,9 @@ function setupPlaces(){
 }
 let arrival=null;
 function teleport(x,z,site){
-  if(ride)return;var r=nearestRoad(x,z,80);if(r&&!site){x=r.x;z=r.z;}
+  if(ride)return;var wet=inWater(x,z);var r=nearestRoad(x,z,wet?2400:80);if(wet&&!r)return toast('Water · choose a road');if(r&&!site){x=r.x;z=r.z;}
   if(mode==='car'){car.x=x;car.z=z;car.v=0;if(r)car.h=Math.atan2(r.hx,r.hz);}
-  else{P.x=site?x:x+3;P.z=z;jumpV=jumpY=0}
+  else{P.x=site||inWater(x+3,z)?x:x+3;P.z=z;jumpV=jumpY=0}
   arrival=site&&mode==='foot'?site:null;
   if(site){
     yaw=Math.atan2(site.nx,site.nz);pitch=site.hill?-.19:-.09;lookIdle=1;P.mesh.rotation.y=yaw+PI;
@@ -1960,10 +1995,25 @@ function drawMini(px,pz){
   mg.restore();
 }
 var bm=$('bm'),bg=bm.getContext('2d'),bmScale=1,bmOx=0,bmOz=0;
+let regional=false,planning=false;
+$('cityView').onclick=()=>{regional=false;drawBig()};
+$('regionView').onclick=()=>{regional=true;drawBig()};
+$('planView').onclick=()=>{planning=!planning;if(planning)regional=true;drawBig()};
+function traceMap(p){
+ bg.beginPath();
+ for(let i=0;i<p.length;i+=2)bg[i?'lineTo':'moveTo']((p[i]-bmOx)*bmScale,(p[i+1]-bmOz)*bmScale)
+}
 function drawBigBase(){
   var pad=40,w=bounds.x1-bounds.x0||1,h=bounds.z1-bounds.z0||1,W=bm.width;
   bmScale=(W-pad*2)/Math.max(w,h);bmOx=bounds.x0-pad/bmScale;bmOz=bounds.z0-pad/bmScale;
+  if(!regional){
+    bmScale=W/12500;bmOx=(mode==='car'?car.x:P.x)-6250;bmOz=(mode==='car'?car.z:P.z)-6250
+  }else{bmOx=(bounds.x0+bounds.x1-W/bmScale)/2;bmOz=(bounds.z0+bounds.z1-W/bmScale)/2}
+  $('cityView').classList.toggle('on',!regional);$('regionView').classList.toggle('on',regional);
+  $('planView').classList.toggle('on',planning);$('planView').setAttribute('aria-pressed',planning);
+  $('bmnote').textContent=planning?'UDHD Ranchi 2037 · Orange dashes = selected proposed corridors (approx.) · Travel off':'Ranchi · North ↑ · Tap to travel · 2037 = proposed routes';
   bg.fillStyle='#0c0f20';bg.fillRect(0,0,W,W);
+  if(!MAP.demo){traceMap(airportArea);bg.fillStyle='#434463';bg.fill()}
   waterPolys.forEach(function(wp){bg.fillStyle='#2d78b8';bg.beginPath();for(var i=0;i<wp.p.length;i+=2){var x=(wp.p[i]-bmOx)*bmScale,y=(wp.p[i+1]-bmOz)*bmScale;if(i===0)bg.moveTo(x,y);else bg.lineTo(x,y);}bg.fill();});
   bg.lineCap='round';bg.lineJoin='round';
   for(var pass=0;pass<4;pass++){
@@ -1980,13 +2030,34 @@ function drawBigBase(){
 function drawBig(){
   drawBigBase();
   var W=bm.width;
-  places.forEach(function(pl){if(pl.kind==='ring')return;var x=(pl.x-bmOx)*bmScale,y=(pl.z-bmOz)*bmScale;bg.fillStyle='#ffb020';bg.beginPath();bg.arc(x,y,5,0,7);bg.fill();bg.fillStyle='#fff';bg.font='600 15px Inter,Arial,sans-serif';bg.fillText(pl.name,x+8,y+5);});
+  if(planning&&!MAP.demo){
+    bg.setLineDash([12,8]);bg.lineWidth=5;bg.strokeStyle='#ff9145';
+    for(let line of corridors){traceMap(line);bg.stroke()}
+    bg.setLineDash([])
+  }
+  let occupied=[[0,935,295,1000],[488,488,512,512]];
+  bg.font='bold 27px Arial';bg.fillStyle='#fff';
+  let km=regional?5:2;
+  bg.fillRect(24,971,km*1000*bmScale,4);bg.fillText(km+' km',24,961);
+  function priority(p){return /Albert Ekka|Airport|Dam|Ranchi Lake|Junction/.test(p.name)?0:p.kind==='chowk'?1:2}
+  for(let p of places.slice().sort((a,b)=>priority(a)-priority(b))){
+    if(p.kind==='ring')continue;
+    let x=(p.x-bmOx)*bmScale,y=(p.z-bmOz)*bmScale;
+    if(x<0||x>W||y<0||y>W)continue;
+    bg.fillStyle=p.kind==='lake'?'#70deff':'#ffbc50';bg.beginPath();bg.arc(x,y,5,0,7);bg.fill();
+    let name=p.name.replace(/ Chowk$/,'').replace(' (Hatia)',''),w=bg.measureText(name).width+14;
+    for(let [l,t] of [[x+17,y-16],[x-w-17,y-16],[x-w/2,y+13],[x-w/2,y-45]]){
+      if(l<3||l+w>997||t<3||t>965||occupied.some(([a,b,c,d])=>l<c&&l+w>a&&t<d&&t+32>b))continue;
+      occupied.push([l-3,t-3,l+w+3,t+35]);bg.fillStyle='#081325e8';bg.fillRect(l,t,w,32);bg.fillStyle='#fff';bg.fillText(name,l+7,t+24);break
+    }
+  }
   others.forEach(function(o){bg.fillStyle='#7dffc2';bg.beginPath();bg.arc((o.group.position.x-bmOx)*bmScale,(o.group.position.z-bmOz)*bmScale,5,0,7);bg.fill();});
   var ex=mode==='car'?car.x:P.x,ez=mode==='car'?car.z:P.z;
   bg.fillStyle='#fff';bg.strokeStyle='#000';bg.lineWidth=2;bg.beginPath();bg.arc((ex-bmOx)*bmScale,(ez-bmOz)*bmScale,8,0,7);bg.fill();bg.stroke();
 }
 function toggleMap(){var b=$('bigmap');b.hidden=!b.hidden;if(!b.hidden)drawBig();}
 bm.addEventListener('click',function(e){
+  if(planning)return;
   var r=bm.getBoundingClientRect(),x=(e.clientX-r.left)/r.width*bm.width/bmScale+bmOx,z=(e.clientY-r.top)/r.height*bm.height/bmScale+bmOz;
   $('bigmap').hidden=true;teleport(x,z);
 });
@@ -2137,7 +2208,7 @@ requestAnimationFrame(frame);
 
 /* ================= boot ================= */
 loadMap().then(function(m){
-  prepare(m);addFillBuildings(m);reserveSites(m);roadGuides(m);setupPlaces();
+  applyPlan(m);prepare(m);addFillBuildings(m);reserveSites(m);roadGuides(m);setupPlaces();
   if(!m.demo&&!flat){
     sites.forEach(s=>buildSite(s));
     for(let q of squares)buildSite(q.statue,true)
