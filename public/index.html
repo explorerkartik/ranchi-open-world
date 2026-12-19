@@ -79,11 +79,14 @@ button.go{margin-top:14px;background:var(--saffron);color:#1a1405;border:0;borde
 #start{overflow-y:auto}
 #start .box{margin:auto}
 @media(max-height:570px){#start p,#start .keys{display:none}#start h1{font-size:40px}#start .l{margin-top:7px}}
+#loc{border-left:3px solid #ffbb51;background:#0b1624e8;max-width:240px;box-sizing:border-box}
+#zone{color:#8fe2d2}#nearbyPlace{font:500 12px/1.25 sans-serif;letter-spacing:0;text-transform:none;color:#ffd283;margin-top:4px}
+@media(max-width:760px){#loc{max-width:47vw;font-size:11px;padding:6px 8px}#loc small{font-size:9px}#nearbyPlace{font-size:11px}}
 </style>
 
 <canvas id="c"></canvas>
 <div class="hud" id="top">
-  <div class="pill" id="loc"><small>Ranchi, Jharkhand</small><span id="locName">Ranchi</span></div>
+  <div class="pill" id="loc"><small id="zone">Ranchi, Jharkhand</small><span id="locName">Ranchi</span><div id="nearbyPlace"></div></div>
   <div class="pill" id="net">Solo</div>
   <div class="pill" id="demo" hidden>Ranchi · Demo map</div>
 </div>
@@ -107,7 +110,7 @@ button.go{margin-top:14px;background:var(--saffron);color:#1a1405;border:0;borde
 
 <div class="card" id="start">
   <div class="box">
-    <div class="tag">Phase 01 · City Drive · 07</div>
+    <div class="tag">Phase 01 · City Drive · 08</div>
     <h1>RAN<em>CHI</em></h1>
     <p>Paidal ghoom, gaadi chala, Ring Road pe daud. 10 litti chokha dhundh. Dost bhi isi city mein dikhenge.</p>
     <div class="keys">
@@ -462,7 +465,7 @@ function quadStrip(pos,col,nor,x1,z1,x2,z2,w,y,c){
   pushTri(pos,A,B,C);pushTri(pos,A,C,D);
   for(var i=0;i<6;i++){col.push(c[0],c[1],c[2]);nor.push(0,1,0);}
 }
-function buildRoads(i,j){
+function buildRoads(i,j,details=true){
   var l=segs.get(ck(i,j));if(!l)return null;
   var pos=[],col=[],nor=[];
   function face(a,b,c,color){
@@ -485,6 +488,18 @@ function buildRoads(i,j){
       let A=point(a,w,y),B=point(b,w,y),C=point(b,v,Y),D=point(a,v,Y);
       face(A,B,C,c);face(A,C,D,c)
     }
+    if(details)for(let a=0;a<d;a+=2){
+      let b=Math.min(a+2,d);
+      if(b-a<.07)continue;
+      for(let side of [-1,1]){
+        let e=side*(width/2+.02),f=e+side*.75,[x,_,z]=point((a+b)/2,e,h);
+        if(paved(x+side*(-dz)*.32,z+side*dx*.32))continue;
+        strip(a,b,e,f,h+.055,h+.055,[.13,.145,.16]);
+        strip(a,b,e,e,h,h+.119,[.44,.45,.42]);
+        strip(a,b-.04,e,f,h+.119,h+.119,a%4?[.51,.53,.49]:[.58,.57,.54]);
+        if(a%6===0)for(let k=0;k<4;k++)strip(a+.09*k,Math.min(b,a+.09*k+.05),e+.12*side,f-.12*side,h+.128,h+.128,black)
+      }
+    }
     if(width<8)continue;
     for(let a=0;a<d;a+=3){
       let b=Math.min(a+3,d),[x,_,z]=point((a+b)/2,0,h);
@@ -495,6 +510,24 @@ function buildRoads(i,j){
         if(width>=12){
           strip(a,b,side*.26,side*.18,h,h+.24,a%6?black:gold);
           if(a%6===0)strip(a,b,side*width/4,side*width/4+.12,h+.013,h+.013,white)
+        }
+      }
+      if(details&&width>=12&&b-a>.24){
+        let steel=[.42,.46,.5],shine=[.78,.81,.84];
+        strip(a,a+.105,-.045,.045,h+.19,h+.95,steel);
+        strip(a,a+.105,0,0,h+.21,h+.96,steel);
+        for(let y of [.61,.91]){
+          strip(a,b,0,0,h+y-.09,h+y,steel);
+          strip(a,b,-.047,.047,h+y,h+y,shine)
+        }
+        for(let k=1;k<4;k++){
+          let t=a+(b-a)*k/4;
+          for(let side of [-1,1]){
+            let base=point(t,side*.12,h+.25);
+            for(let q of [-1,1])face(base,point(t+q*.41,side*.26,h+.52),point(t,side*.11,h+.61),q<0?[.08,.4,.1]:[.21,.56,.13]);
+            let petal=k%2?[1,.28,.08]:[1,.82,.09];
+            face(point(t-.14,side*.14,h+.49),point(t+.14,side*.14,h+.49),point(t,side*.18,h+.68),petal)
+          }
         }
       }
       if(width>=12)strip(a,b,-.18,.18,h+.24,h+.24,a%6?black:gold);
@@ -599,17 +632,18 @@ var chunks=new Map(),RR=4,BR=2,focusKey='',lastScan=0;
 function disposeMesh(m){scene.remove(m);m.geometry.dispose();}
 function updateChunks(px,pz,budget){
   if(flat)return;
+  for(let g of landmarks)g.visible=Math.hypot(g.position.x-px,g.position.z-pz)<810;
   var ci=Math.floor(px/CH),cj=Math.floor(pz/CH),todo=[];
   for(var i=ci-RR;i<=ci+RR;i++)for(var j=cj-RR;j<=cj+RR;j++){
     var d=Math.max(Math.abs(i-ci),Math.abs(j-cj)),k=ck(i,j),c=chunks.get(k);
     if(!c){c={i:i,j:j,road:undefined,bld:undefined};chunks.set(k,c);}
-    if(c.road===undefined)todo.push([d,c,0]);
+    if(c.road===undefined||c.detail!==(d<=1))todo.push([d,c,0]);
     if(d<=BR&&c.bld===undefined)todo.push([d-0.5,c,1]);
   }
   todo.sort(function(a,b){return a[0]-b[0];});
   for(var t=0;t<todo.length&&t<budget;t++){
     var c2=todo[t][1];
-    if(todo[t][2]===0){c2.road=buildRoads(c2.i,c2.j);if(c2.road)scene.add(c2.road);else c2.road=null;}
+    if(todo[t][2]===0){if(c2.road)disposeMesh(c2.road);c2.detail=todo[t][0]<=1;c2.road=buildRoads(c2.i,c2.j,c2.detail);if(c2.road)scene.add(c2.road);else c2.road=null;}
     else{c2.bld=buildBuildings(c2.i,c2.j);if(c2.bld)c2.bld.meshes.forEach(function(m){scene.add(m);});else c2.bld=null;}
   }
   chunks.forEach(function(c,k){
@@ -640,7 +674,7 @@ function collideBoxes(x,z,rad,out){
       }
     }
   }
-  out.x=x;out.z=z;out.hit=hit;return out;
+  out.hit=hit;return siteCollision(x,z,rad,out);
 }
 
 /* ================= models ================= */
@@ -1055,7 +1089,7 @@ function poseRig(g,index){
  let toe=bones[k+'ToeBase'].getWorldPosition(new THREE.Vector3()).y;
  let heel=bones[k+'Foot'].getWorldPosition(new THREE.Vector3()).y;
  low=Math.min(low,toe-.054,heel-.097)}
- root.position.y+=clamp(.055-low,-.12,.10)/scale;
+ root.position.y+=clamp(.055+hillLevel(P.x,P.z)-low,-.12,.10)/scale;
  }
  }
  actors[index]={wrap,animate,facial};wrap.visible=index===current;P.mesh.add(wrap);
@@ -1098,6 +1132,175 @@ var keys={},joy=null,look=null,runBtn=false,tmp={x:0,z:0,hit:false};
 
 /* ================= places and beacons ================= */
 var BEACON={lake:0x46a8ff,temple:0xffa23a,chowk:0xffe066,park:0x66e08a,ring:0x4fd8ff,other:0xffffff};
+// Approximate in-game sites. Local +Z faces the road.
+const sites=[["Nucleus Mall", 2623.47, -3736.27, 0.9805, 0.19651, 30], ["JD Hi Street Mall", 1861.81, -1443.96, -0.93861, -0.34499, 30], ["Spring City Mall", 960.16, 1497.95, 0.96622, 0.25772, 30], ["Mall of Ranchi", -625.54, -4096.2, -0.25219, 0.96768, 33], ["Panchwati Plaza", 1588.05, -3900.64, -0.90939, 0.41594, 32], ["Pahari Mandir", 12.47, -3484.13, -0.96048, -0.27834, 38], ["Jagannath Mandir", -2828.74, 2909.39, 0.16657, -0.98603, 23], ["Kali Mandir", 1663.63, -2509.73, -0.07991, 0.9968, 21], ["Durga Bari", 1285.24, -2799.16, 0.07613, -0.9971, 21], ["Sai Mandir, Pundag", -3564.51, 641.13, -0.22698, 0.9739, 21]].map(([name,x,z,nx,nz,run],id)=>({
+ id,name,x,z,nx,nz,run,kind:id<5?'mall':'temple',hill:id===5,
+ width:id<5?17:6,depth:id<5?10:5
+}));
+const districts=[['Lalpur',3060,-3520],['Main Road',1810,-1850],['Hinoo',1080,1450],['Doranda',2030,560],['Ratu Road',-710,-4150],['Upper Bazar',960,-3050],['Kutchery',1560,-4060],['Morabadi',1900,-5300],['Kanke Road',300,-5620],['Bariatu',4400,-5480],['Kokar',5050,-3300],['Harmu',-1330,-1470],['Pundag',-3720,560],['Dhurwa',-3030,3150],['Hatia',270,4680],['Chutia',3770,-1220],['Kantatoli',4210,-2280],['Argora',-1600,20],['Ashok Nagar',-800,-180],['Namkum',6740,450]];
+function localSite(s,x,z){
+ return [(x-s.x)*s.nz-(z-s.z)*s.nx,(x-s.x)*s.nx+(z-s.z)*s.nz]
+}
+function hillLevel(x,z){
+ if(!MAP||MAP.demo)return 0;
+ let [u,v]=localSite(sites[5],x,z);
+ if(Math.abs(u)<2.45&&v>=7&&v<=31)return Math.ceil((31-v)*2)*.25;
+ return 12*clamp((30.85-Math.hypot(u,v))/24,0,1)
+}
+function reserveSites(m){
+ if(m.demo)return;
+ m.places=m.places.filter(p=>!sites.some(s=>s.name===p.name));
+ m.places.unshift(...sites);
+ for(let [key,items] of bmap)bmap.set(key,items.filter(b=>!sites.some(s=>{
+   let x=clamp(s.x,b.x0,b.x1),z=clamp(s.z,b.z0,b.z1);
+   return Math.hypot(x-s.x,z-s.z)<s.run
+ })));
+}
+function siteCollision(x,z,rad,out){
+ if(!MAP.demo)for(let s of sites){
+   if(Math.abs(x-s.x)>45||Math.abs(z-s.z)>45)continue;
+   let [u,v]=localSite(s,x,z),w=s.width+rad,d=s.depth+rad;
+   if(s.hill&&rad>1&&Math.hypot(u,v)<31){let k=31/(Math.hypot(u,v)||1);u*=k;v*=k}
+   else if(Math.abs(u)<w&&Math.abs(v)<d){
+     if(w-Math.abs(u)<d-Math.abs(v))u=u<0?-w:w;else v=v<0?-d:d
+   }else continue;
+   x=s.x+u*s.nz+v*s.nx;z=s.z-u*s.nx+v*s.nz;out.hit=true
+ }
+ let monument=places.find(p=>p.name==='Albert Ekka Chowk');
+ if(monument&&!MAP.demo){
+  let dx=x-monument.x,dz=z-monument.z,d=Math.hypot(dx,dz);
+  if(d<rad+2.3){x=monument.x+(dx||.001)*(rad+2.31)/(d||.001);z=monument.z+dz*(rad+2.31)/(d||.001);out.hit=true}
+ }
+ out.x=x;out.z=z;return out
+}
+const landmarks=[];
+function buildSite(s,memorial=false){
+ let g=new THREE.Group();scene.add(g);g.position.set(s.x,0,s.z);g.rotation.y=memorial?.38:Math.atan2(s.nx,s.nz);
+ landmarks.push(g);
+ function mesh(geo,col,x,y,z){
+   let o=hm(geo,col,x,y,z,g);o.receiveShadow=o.castShadow=true;return o
+ }
+ function box(w,h,d,c,x,y,z){return mesh(new THREE.BoxGeometry(w,h,d),c,x,y,z)}
+ function drum(r,R,h,c,x,y,z,n=24){return mesh(new THREE.CylinderGeometry(r,R,h,n),c,x,y,z)}
+ function sphere(w,h,d,c,x,y,z){let o=mesh(new THREE.SphereGeometry(1,12,9),c,x,y,z);o.scale.set(w,h,d);return o}
+ function sign(text,w,h,x,y,z,bg,fg='#fff4d6'){
+   let tex=canvasTex(1024,128,c=>{
+    c.fillStyle=bg;c.fillRect(0,0,1024,128);c.strokeStyle=fg;c.lineWidth=3;c.strokeRect(6,6,1012,116);
+    c.font='bold 78px sans-serif';c.textAlign='center';c.fillStyle=fg;c.fillText(text,512,91,965)
+   });
+   let o=new THREE.Mesh(new THREE.PlaneGeometry(w,h),new THREE.MeshBasicMaterial({map:tex}));o.position.set(x,y,z);g.add(o)
+ }
+ const ivory=0xeee1c9,stone=0xb28c68,ink=0x263440,brass=0xda9f44;
+ if(memorial){
+   for(let k=0;k<4;k++)drum(2.3-k*.35,2.35-k*.35,.21,k%2?stone:ivory,0,.2+k*.21,0);
+   box(2.1,2.3,2.1,0x583d34,0,2,0);box(2.42,.19,2.42,brass,0,3.22,0);
+   sign('ALBERT EKKA',2,.42,0,2.22,1.061,'#2c2422','#ffda89');
+   const bronze=0x80552e;
+   function limb(a,b,r){
+    let v=new THREE.Vector3(...a),w=new THREE.Vector3(...b),mid=v.clone().lerp(w,.5);
+    let o=drum(r*.86,r,v.distanceTo(w),bronze,mid.x,mid.y,mid.z,12);
+    o.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),w.sub(v).normalize())
+   }
+   for(let a of [-1,1]){
+    box(.35,.21,.62,bronze,a*.32,3.4,.12+a*.19);
+    limb([a*.32,3.46,a*.19],[a*.28,4.23,.12+a*.18],.177);
+    limb([a*.28,4.23,.12+a*.18],[a*.2,5,0],.224)
+   }
+   drum(.52,.38,1.1,bronze,0,5.39,0);drum(.436,.44,.13,0x432c20,0,5.04,0);
+   sphere(.31,.39,.31,bronze,0,6.23,0);sphere(.37,.23,.37,bronze,0,6.46,0);
+   drum(.41,.42,.058,bronze,0,6.41,.04);
+   limb([.43,5.8,0],[.94,5.77,.18],.152);limb([.94,5.77,.18],[.27,6.34,.25],.116);
+   limb([-.44,5.8,0],[-.57,5.27,.04],.15);limb([-.57,5.27,.04],[-.51,4.78,.13],.117);
+   for(let j=0;j<44;j++){
+    let x=4*Math.sin(j*PI/22),z=4*Math.cos(j*PI/22);
+    sphere(.44,.33,.44,0x30734a,x,.3,z);sphere(.16,.15,.16,j%2?0xff7530:0xffca31,x,.59,z)
+   }
+ }else if(s.kind==='mall'){
+   let i=s.id,h=[19,16,14,21,17][i],trim=[0x994d34,0x254654,0xb07336,0x584663,0x536657][i];
+   let glass=[0x326776,0x365571,0x47646b,0x286070,0x3b5868][i];
+   box(35,.22,32,0xb7afa2,0,.005,6);
+   box(7,.205,s.run-14,stone,0,.045,(s.run+6)/2);
+   for(let side of [-1,1])for(let j=0;j<4;j++){
+     let z=16+j*2.35;
+     box(.19,.78,.19,ink,side*3.9,.4,z);box(.21,.14,.21,ivory,side*3.9,.75,z)
+   }
+   box(34,h,20,trim,0,h/2,0);
+   box(32,h-2,20.2,glass,0,h/2,0);
+   for(let a of [-1,1]){
+    box(1.8,h+1,20.5,ivory,a*16.1,h/2,0);
+    for(let j=-8;j<=8;j+=4)box(.15,h-2,3.45,glass,a*17.03,h/2,j);
+    for(let j=0;j<5;j++)box(.28,h-1,.79,i%2?brass:ivory,a*(9+j*1.38),h/2,10.45);
+    box(6.4,3.7,.38,ink,a*11.65,2.05,10.8);
+    sign(a<0?'DINING':'CINEMA',5.9,.79,a*11.65,3.31,11.02,'#192933');
+    for(let j=-2;j<=2;j++)box(1.04,2.26,.15,0x558594,a*11.65+j*1.15,1.48,11.04);
+    for(let j=0;j<3;j++){
+     let x=a*(9+j*3);drum(.72,.58,.73,stone,x,.42,14.6);
+     sphere(.89,1.13,.89,0x347451,x,1.49,14.6)
+    }
+   }
+   for(let y=4.6;y<h;y+=3.8)box(34.7,.26,21.1,ivory,0,y,0);
+   for(let x=-8;x<=8;x+=1.6)box(.088,h-4,.34,ink,x,(h+4)/2,10.27);
+   box(35,.67,21.3,trim,0,h+.28,0);
+   box(17.9,2.8,1.12,trim,0,h-1.55,10.79);
+   sign(s.name.toUpperCase(),17.5,2.34,0,h-1.55,11.37,['#6b2f26','#102b45','#764322','#432644','#263a49'][i]);
+   for(let x of [-3,-1,1,3]){
+     box(1.95,3.86,.24,0x18333c,x,2,10.38);
+     box(1.78,3.55,.13,0x598790,x,2,10.55);
+     box(.06,1.24,.15,brass,x-Math.sign(x)*.74,1.77,10.68)
+   }
+   box(14,.32,5.4,ink,0,4.56,12.7);box(14.1,.11,5.45,brass,0,4.74,12.7);
+   for(let x of [-6,6])drum(.21,.26,4.5,ivory,x,2.3,14.55);
+   sign('MAIN ENTRANCE',6,.86,0,4.45,15.45,'#1a3037');
+   for(let j=0;j<7;j++)box(6,.04,1.23,j%2?ivory:stone,0,.15,11.4+j*1.35);
+ }else{
+   let y=s.hill?12:0,red=[0xc24726,0x9e3825,0xcc602a,0x993325,0xce6c3c][s.id-5];
+   if(s.hill){
+    drum(6.85,30.85,12,0x557842,0,6,0,48);
+    for(let j=0;j<48;j++){
+     let H=(j+1)*.25;
+     box(4.95,H,.51,j%2?stone:ivory,0,H*.5,30.75-j*.5);
+     if(j%4===0)for(let a of [-1,1])drum(.058,.06,1.1,ink,a*2.38,H+.55,30.75-j*.5)
+    }
+    for(let a of [-1,1])box(.12,.13,26.9,brass,a*2.38,7.2,19).rotation.x=Math.atan(.5);
+    for(let j=1;j<26;j++){
+     let x=19*Math.sin(j*PI/13),z=19*Math.cos(j*PI/13);
+     drum(.16,.28,3,stone,x,7.3,z);sphere(1.65,2.15,1.65,j%2?0x396e35:0x275435,x,9,z)
+    }
+   }
+   if(!s.hill)box(5,.2,s.run-7,stone,0,0,(s.run+3)/2);
+   else box(5,.2,4,stone,0,0,32);
+   box(13,.29,11,stone,0,y+.14,0);
+   box(12,4.4,10,ivory,0,y+2.39,0);box(13,.45,11,red,0,y+4.7,0);
+   box(3.1,3.5,.19,0x442a20,0,y+2,5.07);box(.08,3.62,.1,brass,0,y+2,5.2);
+   for(let a of [-5,-2,2,5]){
+    drum(.25,.31,4.4,red,a,y+2.4,5.64,10);drum(.44,.31,.5,brass,a,y+4.22,5.64,10)
+   }
+   box(13,.34,2,red,0,y+4.65,5.35);
+   sign(s.name.toUpperCase(),7.7,1.04,0,y+4.92,6.39,'#78281a');
+   for(let a of [-1,0,1]){
+    let r=a?1.68:3.85,t=a?3.7:s.id===6?11:7;
+    for(let k=0;k<9;k++)drum(r*(1-(k+1)/10),r*(1-k/10)+.14,t/9,k%2?ivory:red,a*4.36,y+4.94+(k+.5)*t/9,0,s.id===8?4:12);
+    sphere(.44,.69,.44,brass,a*4.36,y+5.42+t,0)
+   }
+   let top=y+(s.id===6?16:12);drum(.046,.054,5,brass,0,top+2,0);
+   if(s.hill){
+    for(let i=0;i<3;i++)box(3,.59,.055,[0xff7823,0xffffff,0x157340][i],1.5,top+4.1-i*.59,0);
+    drum(.23,.23,.09,0x174586,1.5,top+3.51,0).rotation.x=PI/2
+   }else box(2.25,1.08,.06,0xff6915,1.12,top+3.83,0);
+ }
+ // Batch static detail into one mesh per site. Text retains its own texture.
+ let pos=[],colors=[];
+ for(let o of [...g.children]){
+   if(o.material.map)continue;
+   o.updateMatrix();let geo=o.geometry.index?o.geometry.toNonIndexed():o.geometry;
+   geo.applyMatrix4(o.matrix);let arr=geo.attributes.position.array;
+   for(let j=0;j<arr.length;j+=3){pos.push(arr[j],arr[j+1],arr[j+2]);colors.push(...o.material.color.toArray())}
+   g.remove(o);geo.dispose();o.geometry.dispose()
+ }
+ let b=new THREE.BufferGeometry();b.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));b.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));b.computeVertexNormals();
+ let batch=new THREE.Mesh(b,new THREE.MeshLambertMaterial({vertexColors:true}));batch.castShadow=batch.receiveShadow=true;g.add(batch)
+}
+
 function setupPlaces(){
   places=MAP.places.slice();
   // Ring Road quick-travel points from the data itself
@@ -1112,7 +1315,7 @@ function setupPlaces(){
   });
   ['N','S','E','W'].forEach(function(k){if(ext[k])places.push({name:'Ring Road '+({N:'North',S:'South',E:'East',W:'West'})[k],x:ext[k].x,z:ext[k].z,kind:'ring'});});
   places.forEach(function(pl){
-    if(pl.kind==='ring')return;
+    if(pl.kind==='ring'||pl.run||pl.name==='Albert Ekka Chowk')return;
     var col=BEACON[pl.kind]||BEACON.other;
     var beam=new THREE.Mesh(new THREE.CylinderGeometry(1.6,1.6,140,10,1,true),new THREE.MeshBasicMaterial({color:col,transparent:true,opacity:0.28,depthWrite:false,side:THREE.DoubleSide,fog:false}));
     beam.position.set(pl.x,70,pl.z);if(pl.kind!=="chowk")scene.add(beam);
@@ -1139,17 +1342,30 @@ function setupPlaces(){
   var list=$('plist');list.innerHTML='';
   places.forEach(function(pl){
     var b=document.createElement('button');b.type='button';b.className='b';
-    b.innerHTML=pl.name+'<small>'+(pl.kind==='ring'?'Ring Road':pl.kind==='lake'?'Lake':pl.kind==='temple'?'Mandir':pl.kind==='chowk'?'Chowk':'Jagah')+'</small>';
-    b.addEventListener('click',function(){$('places').hidden=true;teleport(pl.x,pl.z);});
+    b.innerHTML=pl.name+'<small>'+(pl.kind==='ring'?'Ring Road':pl.kind==='lake'?'Lake':pl.kind==='mall'?'Shopping · Main entrance':pl.kind==='temple'?'Mandir':pl.kind==='chowk'?'Chowk':'Jagah')+'</small>';
+    b.addEventListener('click',function(){$('places').hidden=true;if(pl.run){
+      let away=mode==='car'?pl.run:pl.run-1;
+      teleport(pl.x+pl.nx*away,pl.z+pl.nz*away,pl);
+    }else if(!MAP.demo&&pl.name==='Albert Ekka Chowk'&&mode==='foot'){
+      let site={...pl,nx:Math.sin(.38),nz:Math.cos(.38)};
+      teleport(pl.x+site.nx*14,pl.z+site.nz*14,site)
+    }else teleport(pl.x,pl.z);});
     list.appendChild(b);
   });
 }
-function teleport(x,z){
-  if(ride)return;var r=nearestRoad(x,z,80);if(r){x=r.x;z=r.z;}
+let arrival=null;
+function teleport(x,z,site){
+  if(ride)return;var r=nearestRoad(x,z,80);if(r&&!site){x=r.x;z=r.z;}
   if(mode==='car'){car.x=x;car.z=z;car.v=0;if(r)car.h=Math.atan2(r.hx,r.hz);}
-  else{P.x=x+3;P.z=z;}
+  else{P.x=site?x:x+3;P.z=z;jumpV=jumpY=0}
+  arrival=site&&mode==='foot'?site:null;
+  if(site){
+    yaw=Math.atan2(site.nx,site.nz);pitch=site.hill?-.19:-.09;lookIdle=1;P.mesh.rotation.y=yaw+PI;
+    if(mode==='car'){car.h=yaw+PI;cockpit=false}
+  }
+  updateLoc(x,z);
   updateChunks(x,z,200);
-  toast('Pahunch gaya');
+  if(!site)toast('Pahunch gaya');
 }
 
 /* ================= pickups ================= */
@@ -1201,13 +1417,13 @@ cv.addEventListener('pointermove',function(e){
   if(joy&&e.pointerId===joy.id){
     var dx=clamp((e.clientX-joy.x0)/50,-1,1),dy=clamp((e.clientY-joy.y0)/50,-1,1);joy.dx=dx;joy.dy=dy;knob.style.left=(joy.x0+dx*40)+'px';knob.style.top=(joy.y0+dy*40)+'px';
   }else if(look&&e.pointerId===look.id){
-    yaw-=(e.clientX-look.x)*0.006;pitch=clamp(pitch+(e.clientY-look.y)*0.004,-0.35,1.45);look.x=e.clientX;look.y=e.clientY;lookIdle=0;
+    arrival=null;yaw-=(e.clientX-look.x)*0.006;pitch=clamp(pitch+(e.clientY-look.y)*0.004,-0.35,1.45);look.x=e.clientX;look.y=e.clientY;lookIdle=0;
   }
 });
 function endPtr(e){if(joy&&e.pointerId===joy.id){joy=null;stick.style.display=knob.style.display='none';}if(look&&e.pointerId===look.id)look=null;}
 cv.addEventListener('pointerup',endPtr);cv.addEventListener('pointercancel',endPtr);
-document.addEventListener('mousemove',function(e){if(document.pointerLockElement===cv){yaw-=e.movementX*0.0025;pitch=clamp(pitch+e.movementY*0.002,-0.35,1.45);lookIdle=0;}});
-cv.addEventListener('wheel',function(e){camDist=clamp(camDist+e.deltaY*0.01,2.5,24);},{passive:true});
+document.addEventListener('mousemove',function(e){if(document.pointerLockElement===cv){arrival=null;yaw-=e.movementX*0.0025;pitch=clamp(pitch+e.movementY*0.002,-0.35,1.45);lookIdle=0;}});
+cv.addEventListener('wheel',function(e){arrival=null;camDist=clamp(camDist+e.deltaY*0.01,2.5,24);},{passive:true});
 var camDist=3.1;
 $('switcher').onclick=changePerson;
 $('jump').onpointerdown=()=>{braking=true;jump()};
@@ -1246,6 +1462,7 @@ $('play').addEventListener('click',begin);$('again').addEventListener('click',be
 /* ================= car ================= */
 function nearCar(){return car.present&&mode==='foot'&&Math.hypot(P.x-car.x,P.z-car.z)<8;}
 function callCar(){
+  if(hillLevel(P.x,P.z)>.1)return toast('Gaadi ke liye neeche road par aao');
   if(ride)return;if(mode==='car'){toast('Tu pehle se gaadi mein hai');return;}
   var fx=-Math.sin(yaw),fz=-Math.cos(yaw),tx=P.x+fx*5,tz=P.z+fz*5,r=nearestRoad(tx,tz,30);
   // Pick a nearby paved berth even when the camera points into a traffic island.
@@ -1424,6 +1641,16 @@ function drawStreet(px,pz){
     });
   }
   g.restore();
+  for(let pl of places){
+    if(!pl.run&&pl.kind!=='chowk')continue;
+    let q=toMap(pl.x-px,pl.z-pz,scale);
+    if(Math.hypot(...q)>Math.max(w,h))continue;
+    g.save();g.translate(...q);g.rotate(yaw+Math.atan2(pl.nx||0,pl.nz||1));
+    g.fillStyle=pl.kind==='mall'?'#408987':'#ab6337';
+    let a=(pl.width||3)*scale,b=(pl.depth||3)*scale;g.fillRect(-a,-b,2*a,2*b);
+    g.fillStyle='#ffe2a6';g.fillRect(-a*.3,b-2,a*.6,4);g.restore();
+    g.fillStyle='white';g.textAlign='center';g.font='bold 13px sans-serif';g.fillText(pl.name,q[0],q[1]-6)
+  }
   function dot(x,z,color,r){
     var q=toMap(x-px,z-pz,scale);
     g.fillStyle=color;g.beginPath();g.arc(q[0],q[1],r,0,Math.PI*2);g.fill();
@@ -1463,6 +1690,12 @@ function drawMini(px,pz){
         mg.beginPath();mg.moveTo(a[0],a[1]);mg.lineTo(b[0],b[1]);mg.stroke();
       });
     }
+  }
+  for(let pl of places){
+    if(!pl.run)continue;
+    let q=toMap(pl.x-px,pl.z-pz,s);if(Math.hypot(...q)>W/2-8)continue;
+    mg.fillStyle=pl.kind==='mall'?'#6efbe0':'#ffd177';mg.fillRect(q[0]-8,q[1]-8,16,16);
+    mg.fillStyle='#102338';mg.font='bold 13px sans-serif';mg.fillText(pl.kind==='mall'?'M':'T',q[0]-5,q[1]+5)
   }
   pickups.forEach(function(k){if(k.got)return;var q=toMap(k.x-px,k.z-pz,s);if(Math.hypot(q[0],q[1])>W/2-6)return;mg.fillStyle='#ff8a1f';mg.beginPath();mg.arc(q[0],q[1],5,0,7);mg.fill();});
   others.forEach(function(o){var q=toMap(o.group.position.x-px,o.group.position.z-pz,s);if(Math.hypot(q[0],q[1])>W/2-6)return;mg.fillStyle='#7dffc2';mg.beginPath();mg.arc(q[0],q[1],5,0,7);mg.fill();});
@@ -1505,10 +1738,29 @@ bm.addEventListener('click',function(e){
 /* ================= main loop ================= */
 var locEl=$('locName'),lastLoc='',last=performance.now(),orbit=0,netT=0,hitCool=0,sendT=0;
 function updateLoc(x,z){
-  var best='Ranchi',bd=1e9;
-  places.forEach(function(l){if(l.kind==='ring')return;var d=Math.hypot(x-l.x,z-l.z);if(d<120&&d<bd){bd=d;best=l.name;}});
-  if(best==='Ranchi'){var r=nearestRoad(x,z,14);if(r){var s=segs.get(ck(Math.floor(r.x/CH),Math.floor(r.z/CH)));if(s){for(var i=0;i<s.length;i++){var g=s[i];if(g.ring&&Math.abs(g.x1-r.x)<70&&Math.abs(g.z1-r.z)<70){best='Ring Road';break;}}}}}
-  if(best!==lastLoc){lastLoc=best;locEl.textContent=best;}
+  let best=null,bd=Infinity,zone='Ranchi',limit=1700;
+  for(let [name,X,Z] of districts){
+   let d=Math.hypot(x-X,z-Z);if(d<limit){limit=d;zone=name}
+  }
+  for(let p of places){
+    if(p.kind==='ring')continue;
+    let d=Math.hypot(p.x-x,p.z-z);if(d<bd){bd=d;best=p}
+  }
+  let road=nearestRoad(x,z,12);
+  if(nearby(x,z).some(r=>r.ring&&distanceTo(r,x,z)<10))zone='Ring Road';
+  $('zone').textContent=zone==='Ranchi'?'Ranchi · Jharkhand':zone+' · Ranchi';
+  locEl.textContent=bd<110?best.name:road?(road.width>=12?'Main road':road.width>=9?'City road':'Local street'):'Off road';
+  if(!best)return;
+  let bearing=Math.atan2(best.x-x,best.z-z)-(cockpit?car.h:yaw+PI);
+  let arrow=['↑','↖','←','↙','↓','↘','→','↗'][(Math.round(bearing*4/PI)%8+8)%8];
+  let dist=bd<1000?Math.round(bd)+' m':(bd/1000).toFixed(1)+' km';
+  let desc=bd<110?'Centre':best.name;
+  if(best.run){
+   let [u,v]=localSite(best,x,z);
+   if(best.kind==='mall'&&Math.abs(u)<6&&v>=10&&v<40){desc='Main entrance';dist=Math.max(0,Math.round(v-10.6))+' m'}
+   if(best.hill&&bd<45)desc=bd<9?'Summit':'Temple steps'
+  }
+  $('nearbyPlace').textContent=arrow+' '+desc+' · '+dist
 }
 function frame(now){
   var dt=Math.min(0.05,(now-last)/1000);last=now;
@@ -1551,7 +1803,7 @@ function frame(now){
       }else swing(P.mesh,0,dt,1);
       jumpV-=14*dt;jumpY=Math.max(0,jumpY+jumpV*dt);if(!jumpY)jumpV=0;
       if(jumpY){P.mesh.userData.knees[0].rotation.x=.82;P.mesh.userData.legs[0].rotation.x=-.8}
-      P.mesh.position.set(P.x,jumpY,P.z);
+      P.mesh.position.set(P.x,jumpY+hillLevel(P.x,P.z),P.z);
       tx=P.x;tz=P.z;
       if(!finished)pickups.forEach(function(k){if(k.got)return;if(Math.hypot(P.x-k.x,P.z-k.z)<2.8){k.got=true;k.g.visible=false;collected++;$('cnt').textContent=collected+'/'+TOTAL;toast(collected<TOTAL?'Litti chokha mila! '+collected+'/'+TOTAL:'Sab mil gaya!');}});
     }else{
@@ -1567,11 +1819,25 @@ function frame(now){
     var cp=Math.cos(pitch);
     
     
+    let baseY=mode==="foot"?hillLevel(tx,tz):0;
     var cy=Math.max(0.8,1.8+Math.sin(pitch)*camDist);
-    camera.position.set(tx+Math.sin(yaw)*cp*camDist,cy,tz+Math.cos(yaw)*cp*camDist);
-    camera.lookAt(tx,mode==='foot'?1.15+jumpY*.25:1.48,tz);
+    camera.position.set(tx+Math.sin(yaw)*cp*camDist,cy+baseY,tz+Math.cos(yaw)*cp*camDist);
+    camera.lookAt(tx,mode==='foot'?baseY+1.15+jumpY*.25:1.48,tz);
+    if(mode==='foot'&&baseY>0&&!portrait){
+      camera.position.y=Math.max(camera.position.y,hillLevel(camera.position.x,camera.position.z)+1.35);
+      camera.lookAt(tx,baseY+1.15+jumpY*.25,tz)
+    }
+    if(arrival){
+      let site=arrival;
+      if(len>.05||ride||portrait||jumpY||mode==='car'||lookIdle<.015||Math.abs(lerpAngle(yaw,Math.atan2(site.nx,site.nz),1)-yaw)>.01)arrival=null;
+      else{
+        
+        camera.position.set(tx+site.nx*6.6,2.3,tz+site.nz*6.6);
+        camera.lookAt(site.x,site.hill?14:site.kind==='mall'?10:site.kind==='chowk'?3.8:7,site.z)
+      }
+    }
     if(portrait){
- let h=current%2?1.60:1.67,d=innerWidth<600?.88:.72;
+ let h=baseY+(current%2?1.60:1.67),d=innerWidth<600?.88:.72;
  camera.position.set(tx+Math.sin(yaw)*cp*d,h+Math.sin(pitch)*d,tz+Math.cos(yaw)*cp*d);camera.lookAt(tx,h-.055,tz);
  }
  if(mode!=='car'||ride)cockpit=false;
@@ -1593,9 +1859,9 @@ edgeLight.position.set(tx-Math.sin(yaw-.55)*3,3,tz-Math.cos(yaw-.55)*3);edgeLigh
 document.body.classList.toggle('portrait',portrait);
 ground.position.set(tx,-0.02,tz);
     updateChunks(tx,tz,2);
-    shadow.position.set(tx,.079,tz);shadow.scale.set(mode==='foot'?.42:1.25,mode==='foot'?.28:2.5,1);shadow.rotation.z=car.h;
+    shadow.position.set(tx,baseY+.079,tz);shadow.scale.set(mode==='foot'?.42:1.25,mode==='foot'?.28:2.5,1);shadow.rotation.z=car.h;
     
-    var lt=now-lastScan;if(lt>400){lastScan=now;updateLoc(tx,tz);}
+    var lt=now-lastScan;if(lt>180){lastScan=now;updateLoc(tx,tz);}
     $('speed').style.display=mode==='car'&&!cockpit?'block':'none';
     var a=$('act');a.textContent=mode==='car'?'Utar':(nearCar()?'Baith':'Car bulao');
     $('timer').textContent=fmt(elapsed);
@@ -1609,7 +1875,12 @@ requestAnimationFrame(frame);
 
 /* ================= boot ================= */
 loadMap().then(function(m){
-  prepare(m);addFillBuildings(m);setupPlaces();
+  prepare(m);addFillBuildings(m);reserveSites(m);setupPlaces();
+  if(!m.demo&&!flat){
+    sites.forEach(s=>buildSite(s));
+    let square=places.find(p=>p.name==='Albert Ekka Chowk');
+    if(square)buildSite(square,true)
+  }
   var start=places.filter(function(p){return /Albert Ekka/i.test(p.name);})[0]||places[0]||{x:0,z:0};
   var r=nearestRoad(start.x,start.z,200);spawn={x:r?r.x:start.x,z:r?r.z:start.z};
   P.x=spawn.x;P.z=spawn.z;P.mesh.position.set(P.x,0,P.z);
