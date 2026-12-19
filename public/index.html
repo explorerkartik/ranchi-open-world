@@ -64,7 +64,7 @@ body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--body);overf
 .card .tag{font-size:12px;letter-spacing:.18em;text-transform:uppercase;color:var(--mint);font-weight:700}
 .keys{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:14px 0;font-size:14px}
 .keys b{color:var(--fg)}.keys span{color:var(--muted)}
-#name{width:100%;box-sizing:border-box;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.25);color:var(--fg);padding:12px;border-radius:6px;font:16px var(--body);margin-top:6px}
+#name,#garage{width:100%;box-sizing:border-box;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.25);color:var(--fg);padding:12px;border-radius:6px;font:16px var(--body);margin-top:6px}
 label.l{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
 button.go{margin-top:14px;background:var(--saffron);color:#1a1405;border:0;border-radius:6px;padding:14px 28px;font:700 16px var(--body);letter-spacing:.04em;cursor:pointer}
 @media(max-width:600px){#menu{top:157px;left:12px;transform:none}#top{max-width:49%}#acts .b,#menu .b{font-size:10px;padding:10px}#hint{display:none}#mission{bottom:12px}#speed{bottom:106px;left:12px;right:auto;transform:none}.box{max-height:92vh;overflow-y:auto}#mapwrap{transform:scale(.78);transform-origin:top right}}.portrait #mission,.portrait #hint,.portrait #top,.portrait #mapwrap,.portrait #toast,.portrait #menu,.portrait #jump,.portrait #run,.portrait #act{display:none!important}
@@ -75,6 +75,10 @@ button.go{margin-top:14px;background:var(--saffron);color:#1a1405;border:0;borde
 #menu [hidden]{display:none!important}
 #menu [aria-pressed=true]{background:#ffc759;color:#151923}
 @media(max-width:760px){#toast{top:28%;font-size:11px}#menu{display:grid;grid-template-columns:auto auto;gap:4px}#menu .b{padding:7px;font-size:10px}}
+#garage{background:#162631;color:#fcfbf4;padding:9px 12px}
+#start{overflow-y:auto}
+#start .box{margin:auto}
+@media(max-height:570px){#start p,#start .keys{display:none}#start h1{font-size:40px}#start .l{margin-top:7px}}
 </style>
 
 <canvas id="c"></canvas>
@@ -103,7 +107,7 @@ button.go{margin-top:14px;background:var(--saffron);color:#1a1405;border:0;borde
 
 <div class="card" id="start">
   <div class="box">
-    <div class="tag">Phase 01 · City Drive · 06</div>
+    <div class="tag">Phase 01 · City Drive · 07</div>
     <h1>RAN<em>CHI</em></h1>
     <p>Paidal ghoom, gaadi chala, Ring Road pe daud. 10 litti chokha dhundh. Dost bhi isi city mein dikhenge.</p>
     <div class="keys">
@@ -111,6 +115,13 @@ button.go{margin-top:14px;background:var(--saffron);color:#1a1405;border:0;borde
       <b>Look 360°</b><span>Mouse (click to lock), Q/E, phone pe right side drag</span>
       <b>Car</b><span>C gaadi bulao, F baith/utar, Space brake · B cockpit · L lights · R music · H horn</span>
     </div>
+    <label class="l" for="garage">Car · designs inspired by</label>
+    <select id="garage">
+      <option value="0">Maruti Suzuki Swift · Hatchback</option>
+      <option value="1" selected>Hyundai Creta · SUV</option>
+      <option value="2">Toyota Fortuner · SUV</option>
+      <option value="3">Honda City · Sedan</option>
+    </select>
     <label class="l" for="name">Tera naam</label>
     <input id="name" maxlength="14" autocomplete="off" value="">
     <button class="go" id="play" type="button" disabled>Loading…</button>
@@ -718,7 +729,7 @@ function swing(g,amt,dt,sp){
   u.torso.rotation.x=amt*(run>1?0.16:0.04);
   u.body.position.y=0.063+.034*amt*(Math.abs(Math.cos(ph))-1);
 }
-var CARCOL=[0xd23a3a,0x2f6fe0,0xe8e8ee,0xffc81a,0x2e9e4f,0x9a5ad6,0xd6783a,0x222633];
+var CARCOL=[0xd23a3a,0x374656,0xe8e8ee,0x792932,0x244573,0xdee3e3,0x31353a,0x939da7];
 var styles=['City Hatch','Compact Crossover','Highland SUV','Executive Sedan','Metro Scooter'];
 function wheel(g,x,y,z,r,w){
  let pivot=new THREE.Group(),spin=new THREE.Group();g.add(pivot);pivot.position.set(x,y,z);pivot.add(spin);
@@ -748,16 +759,50 @@ function makeCar(ci,type=ci%4){
  let rider=citizen(ci),u=rider.userData;g.add(rider);rider.position.set(0,.88-.89*rider.scale.y,-.13);
  u.legs.forEach((l,i)=>{l.rotation.x=-1.48;u.knees[i].rotation.x=1.56;u.arms[i].rotation.x=-.79;u.elbows[i].rotation.x=-.63});
  hm(humanGeo().head,dark,0,.74,0,u.torso).scale.set(1.25,1.18,1.24);return g}
- let [L,W,H,R,F]=[[1.86,.85,1.51,-1.25,.31],[2.04,.9,1.65,-1.36,.41],[2.23,.95,1.83,-1.75,.54],[2.39,.93,1.46,-1.06,.42]][type],belt=H*.65;
- function shell(rows,material){
- let v=[],idx=[];rows.forEach(([z,w,b,t],i)=>{for(let [x,y] of [[-w*.94,b],[w*.94,b],[w,b+.07],[w,t-.07],[w*.91,t],[-w*.91,t],[-w,t-.07],[-w,b+.07]])v.push(x,y,z);
- if(i)for(let j=0;j<8;j++){let a=(i-1)*8+j,b=(i-1)*8+(j+1)%8;idx.push(a,b,b+8,a,b+8,a+8)}});
- let k=rows.length*8-8;for(let j=1;j<7;j++)idx.push(0,j+1,j,k,k+j,k+j+1);
- let geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(v,3));geo.setIndex(idx);geo.computeVertexNormals();g.add(new THREE.Mesh(geo,material))}
- let paint=new THREE.MeshPhongMaterial({color:col,shininess:70});
- shell([[-L,W*.94,.36,belt-.07],[-L+.24,W,.32,belt],[L*.54,W,.32,belt],[L-.15,W,.34,belt-.1],[L,W*.9,.4,belt-.2]],paint);
- shell([[R-.4,W*.92,belt-.04,belt+.12],[R,W*.82,belt-.04,H-.04],[F,W*.8,belt-.04,H-.04],[F+.69,W*.91,belt-.04,belt+.11]],new THREE.MeshPhongMaterial({color:0x395165,shininess:95,transparent:true,opacity:.41,depthWrite:false}));
- let roof=box(W*1.47,.065,F-R,col,0,H-.02,(R+F)/2);
+ let [L,W,H,R,F]=[[1.93,.865,1.51,-1.39,.32],[2.165,.9,1.65,-1.51,.41],[2.395,.935,1.83,-1.84,.54],[2.29,.875,1.46,-.91,.42]][type],belt=H*.65;
+ const suv=type===1||type===2,sedan=type===3;
+ // Loft transverse sections, keeping the belt line and wheel track independent.
+ function shell(rows,material,glass=false){
+   let v=[],idx=[],N=16;
+   rows.forEach(([z,w,b,t],i)=>{
+     let depth=t-b;
+     let side=[[0,0],[.83,0],[.95,.06],[.985,.19],[1,.64],[.99,.83],[.95,.94],[.84,.992],[0,1]];
+     if(glass)side=[[0,0],[.88,0],[.98,.035],[1,.11],[.965,.48],[.91,.84],[.87,.94],[.79,.985],[0,1]];
+     for(let [x,y] of side.concat(side.slice(1,-1).reverse().map(([x,y])=>[-x,y])))v.push(x*w,b+y*depth,z);
+     if(i)for(let j=0;j<N;j++){let a=(i-1)*N+j,d=(i-1)*N+(j+1)%N;idx.push(a,d,d+N,a,d+N,a+N)}
+   });
+   let k=(rows.length-1)*N;
+   for(let j=1;j<N-1;j++)idx.push(0,j+1,j,k,k+j,k+j+1);
+   let geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(v,3));geo.setIndex(idx);geo.computeVertexNormals();
+   let part=new THREE.Mesh(geo,material);g.add(part);return part
+ }
+ const paint=new THREE.MeshPhongMaterial({color:col,shininess:92,specular:0x777d84});
+ shell([[-L,W*.845,.4,belt-.11],[-L+.09,W*.94,.35,belt-.045],[-L+.31,W,.32,belt],[-L*.64,W*1.014,.31,belt+.026],[-.42,W*.995,.31,belt],[.61,W,.31,belt+.012],[L*.64,W*1.012,.32,belt-.017],[L-.34,W,.32,belt-.061],[L-.13,W*.965,.34,belt-.106],[L,W*.864,.38,belt-.184]],paint);
+ const back=sedan?R-.89:R-.4;
+ let glass=shell([[back,W*.925,belt-.034,belt+.066],[R-.13,W*.91,belt-.035,H-.122],[R+.13,W*.9,belt-.035,H-.039],[F-.16,W*.896,belt-.035,H-.035],[F,W*.9,belt-.035,H-.064],[F+.68,W*.925,belt-.035,belt+.074]],new THREE.MeshPhongMaterial({color:0x355269,shininess:110,transparent:true,opacity:.54,depthWrite:false}),true);
+ glass.userData.pillar=true;
+ let roof=shell([[R-.145,W*.75,H-.122,H-.084],[R+.07,W*.8,H-.098,H-.012],[(R+F)/2,W*.81,H-.078,H+.016],[F-.09,W*.78,H-.082,H-.008],[F+.05,W*.74,H-.114,H-.063]],suv?new THREE.MeshPhongMaterial({color:0x1d252e,shininess:88}):paint);
+ function rib(points,r,material){
+   let line=new THREE.CatmullRomCurve3(points.map(p=>new THREE.Vector3(...p)));
+   let item=new THREE.Mesh(new THREE.TubeGeometry(line,16,r,6,false),material);g.add(item);return item
+ }
+ const chrome=new THREE.MeshPhongMaterial({color:0xa3adb3,specular:0xffffff,shininess:85});
+ for(let side of [-1,1]){
+   rib([[side*.49,belt-.139,L-.08],[side*.55,belt-.055,L-.39],[side*.535,belt+.008,F+.66]],.013,paint);
+   rib([[side*W*.89,belt-.025,back],[side*W*.942,belt+.006,-.45],[side*W*.93,belt+.009,F+.61]],.014,chrome);
+   rib([[side*W*.89,belt+.035,back],[side*W*.787,H-.075,R],[side*W*.753,H-.047,F-.04],[side*W*.888,belt+.038,F+.66]],.026,lam(dark)).userData.pillar=true;
+ }
+ if(!sedan)box(W*1.58,.046,.19,dark,0,H-.055,R-.143);
+ else box(W*1.65,.044,.12,col,0,belt-.025,-L+.066);
+ // Original plates are decorative and do not identify a registered vehicle.
+ const plate=canvasTex(512,128,c=>{
+   c.fillStyle='#eeeede';c.fillRect(0,0,512,128);c.fillStyle='#284780';c.fillRect(0,0,44,128);
+   c.fillStyle='#16202c';c.font='bold 76px sans-serif';c.fillText('JH 01  RW  0'+(type+1),53,92,449)
+ });
+ for(let side of [-1,1]){
+   let tag=new THREE.Mesh(new THREE.PlaneGeometry(.496,.124),new THREE.MeshBasicMaterial({map:plate}));
+   tag.position.set(0,side===1?.48:.56,side*(L+.063));tag.rotation.y=side===1?0:PI;g.add(tag)
+ }
  for(let s of [-1,1]){
  for(let t of [-1,1])wheel(g,s*(W-.056),.385,t*L*.65,.355,.22);
  box(.07,H-belt,.092,dark,s*W*.81,(H+belt)/2,-.31);
@@ -777,6 +822,12 @@ function makeCar(ci,type=ci%4){
  box(.84,.22,.055,dark,0,belt-.33,L);box(.43,.11,.05,0xe3e2d8,0,.56,-L);
  // Dashboard, seats, trim and live instrument cluster
  const trim=0x202832;
+ // Padded lower dash, instrument hood and steering column.
+ box(W*1.76,.22,.27,trim,0,belt-.063,.39);
+ box(W*1.67,.009,.016,0x8795a2,0,belt+.035,.249);
+ box(.58,.166,.045,0x171e24,.36,belt+.226,F+.111);
+ box(.59,.021,.115,trim,.36,belt+.307,F+.071);
+ hm(new THREE.CylinderGeometry(.063,.072,.23,24),dark,.38,belt+.107,.344,g).rotation.x=1.8;
  box(W*1.86,.39,.38,trim,0,belt-.03,F+.245);
  box(W*1.83,.009,.012,0xaf9670,0,belt+.067,F+.048);
  for(let s of [-1,1]){
@@ -817,8 +868,8 @@ function makeCar(ci,type=ci%4){
    box(.023,belt-.48,.014,dark,side*W,(belt+.3)/2,-.37);
    let pillar=box(.057,Math.hypot(.69,H-belt-.15),.075,col,side*W*.813,(belt+H)/2,F+.34);
    pillar.userData.pillar=true;pillar.rotation.x=-Math.atan2(.69,H-belt-.15);
-   let rear=box(.085,Math.hypot(.4,H-belt-.16),.098,col,side*W*.834,(belt+H)/2,R-.2);
-   rear.rotation.x=Math.atan2(.4,H-belt-.16);
+   let rear=box(.095,Math.hypot(R-back,H-belt-.13),.098,col,side*W*.824,(belt+H)/2,(R+back)/2);
+   rear.rotation.x=Math.atan2(R-back,H-belt-.13);
    if(type===2||type===1)box(.052,.05,F-R,0x424950,side*W*.64,H+.031,(R+F)/2);
    lamp(.42,.047,.03,side*.59,belt-.26,L+.036,headlamp);
    for(let j=0;j<3;j++)lamp(.069,.071,.03,side*(.54+j*.092),belt-.31,L+.038,headlamp);
@@ -831,7 +882,14 @@ function makeCar(ci,type=ci%4){
  box(W*1.86,.095,.093,dark,0,.397,-L);
  box(W*1.82,.064,.13,dark,0,.39,L);
  for(let k=-5;k<=5;k++)box(.019,.18,.028,0x77848c,k*.069,belt-.33,L+.038);
- lamp(1.04,.021,.02,0,belt-.17,-L-.044,tail);
+ if(type===1)lamp(1.12,.033,.02,0,belt-.17,-L-.044,tail);
+ else box(1.05,.023,.026,0xadb6bc,0,belt-.183,-L-.044).material=chrome;
+ if(suv)for(let side of [-1,1])lamp(.052,.18,.041,side*.72,belt-.268,-L-.055,tail);
+ for(let side of [-1,1]){
+   let z=-L+.085;
+   rib([[side*.74,belt-.16,-L-.055],[side*W*.943,belt-.164,z],[side*W*.993,belt-.116,z+.21]],.023,tail);
+   if(type===1)lamp(.07,.149,.023,side*.735,belt-.405,L+.051,headlamp)
+ }
  lamp(.37,.038,.05,0,H-.092,R-.045,tail);
  Object.assign(g.userData,{tail,headlamp,reverse,L});
  const chassis=new THREE.Group();
@@ -874,7 +932,7 @@ function makeLabel(text,color){
   var c=document.createElement('canvas');c.width=512;c.height=96;var g=c.getContext('2d');
   g.font='700 44px Inter,Arial,sans-serif';g.textAlign='center';g.textBaseline='middle';
   var w=Math.min(500,g.measureText(text).width+36);g.fillStyle='rgba(10,12,28,.78)';g.fillRect(256-w/2,10,w,76);
-  g.fillStyle=color||'#fff';g.fillText(text,256,50);
+  g.fillStyle=color||'#fff';g.fillText(text,256,50,480);
   var s=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(c),transparent:true,depthTest:false,fog:false}));
   s.scale.set(26,4.9,1);s.renderOrder=10;return s;
 }
@@ -1059,6 +1117,24 @@ function setupPlaces(){
     var beam=new THREE.Mesh(new THREE.CylinderGeometry(1.6,1.6,140,10,1,true),new THREE.MeshBasicMaterial({color:col,transparent:true,opacity:0.28,depthWrite:false,side:THREE.DoubleSide,fog:false}));
     beam.position.set(pl.x,70,pl.z);if(pl.kind!=="chowk")scene.add(beam);
     var lab=makeLabel(pl.name,'#ffffff');lab.position.set(pl.x,48,pl.z);scene.add(lab);
+    if(!flat){
+      let road=nearestRoad(pl.x,pl.z,120);
+      if(!road)return;
+      let sign=makeLabel(pl.name,'#f4ffe9');
+      sign.scale.set(5.6,1.05,1);sign.material.depthTest=true;sign.material.fog=true;
+      let offset=road.width*.5+2;
+      let found=false;
+      for(let gap=offset;gap<=offset+14&&!found;gap+=1){
+        for(let side of [1,-1]){
+          let x=road.x+side*road.hz*gap,z=road.z-side*road.hx*gap;
+          if(nearby(x,z).some(r=>distanceTo(r,x,z)<r.width/2+1.2)||inWater(x,z))continue;
+          sign.position.set(x,3.3,z);found=true;break
+        }
+      }
+      if(!found){sign.material.map.dispose();sign.material.dispose();return}
+      scene.add(sign);
+      hm(new THREE.CylinderGeometry(.047,.067,3.1,8),0x525e61,sign.position.x,1.55,sign.position.z,scene)
+    }
   });
   var list=$('plist');list.innerHTML='';
   places.forEach(function(pl){
@@ -1096,7 +1172,7 @@ function scatterPickups(){
 
 /* ================= input ================= */
 window.addEventListener('keydown',function(e){
-  if(e.target&&e.target.tagName==='INPUT')return;
+  if(e.target&&['INPUT','SELECT'].includes(e.target.tagName))return;
   keys[e.code]=true;
   if(e.code.indexOf('Arrow')===0||e.code==='Space')e.preventDefault();
   if(!started)return;
@@ -1149,8 +1225,18 @@ var toastEl=$('toast'),toastT=0;
 function toast(t){toastEl.textContent=t;toastEl.classList.add('on');clearTimeout(toastT);toastT=setTimeout(function(){toastEl.classList.remove('on');},1800);}
 var nameEl=$('name');try{nameEl.value=localStorage.getItem('rw_name')||'';}catch(_){}
 function begin(){
+  if(!started){
+    let type=Number($('garage').value);
+    if(myColor%4!==type){
+      myColor=type+4*(myColor>>2);
+      car.mesh=makeCar(myColor,type);
+      beams.position.z=car.mesh.userData.L+.16;
+      car.mesh.add(beams,beams.target)
+    }
+  }
   cockpit=portrait=false;jumpY=jumpV=0;ride=null;car.mesh.userData.door.rotation.y=0;started=true;finished=false;elapsed=0;
   try{localStorage.setItem('rw_name',nameEl.value);}catch(_){}
+  $('garage').blur();
   P.x=spawn.x;P.z=spawn.z;mode='foot';car.present=false;scene.remove(car.mesh);P.mesh.visible=true;
   scatterPickups();$('start').hidden=true;$('win').hidden=true;
   net.hello();toast('Orange roshni dhundh');
@@ -1185,7 +1271,7 @@ function callCar(){
   if(berth||(r&&Math.hypot(r.x-P.x,r.z-P.z)<6)){let lane=r.width>=12?2.35:0;car.x=r.x+r.hz*lane;car.z=r.z-r.hx*lane;car.h=Math.atan2(r.hx,r.hz);}
   else{car.x=tx;car.z=tz;car.h=Math.atan2(fx,fz);}
   car.v=0;car.steer=0;if(!car.present){scene.add(car.mesh);car.present=true;}
-  car.mesh.position.set(car.x,0,car.z);car.mesh.rotation.y=car.h;toast('Gaadi aa gayi, F dabake baith');
+  car.mesh.position.set(car.x,0,car.z);car.mesh.rotation.y=car.h;toast($('garage').selectedOptions[0].text.split(' · ')[0]+' · F to enter');
 }
 function actEnterExit(){
  if(ride||jumpY>0)return;
@@ -1495,9 +1581,11 @@ function frame(now){
  car.mesh.userData.chassis.children.forEach(o=>{if(o.userData.pillar)o.visible=!cockpit});
  if(cockpit)$('toast').classList.remove('on');
  if(cockpit){
-   const chassis=car.mesh.userData.chassis;
-   camera.position.copy(chassis.localToWorld(new THREE.Vector3(.37,car.mesh.userData.belt+.41,-.20)));
-   camera.quaternion.copy(chassis.getWorldQuaternion(new THREE.Quaternion())).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(-.16,PI,0,'YXZ')));
+   // Keep both instruments and horizon stable. Suspension still runs for chase view.
+   const {chassis,belt}=car.mesh.userData;
+   chassis.position.y=.017;chassis.rotation.set(0,0,0);
+   camera.position.set(.37,belt+.427,-.20).applyQuaternion(car.mesh.quaternion).add(car.mesh.position);
+   camera.rotation.set(-.16,car.h+PI,0,'YXZ');
  }
  moon.position.set(tx-25,38,tz+18);moon.target.position.set(tx,0,tz);
  fillLight.position.set(tx+Math.sin(yaw-.8)*3,3,tz+Math.cos(yaw-.8)*3);fillLight.target.position.set(tx,1,tz);
