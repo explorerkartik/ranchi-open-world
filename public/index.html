@@ -556,11 +556,28 @@ function buildRoads(i,j,details=true){
       }
       if(details&&width>=12&&b-a>.24){
         let steel=[.42,.46,.5],shine=[.78,.81,.84];
-        strip(a,a+.105,-.045,.045,h+.19,h+.95,steel);
-        strip(a,a+.105,0,0,h+.21,h+.96,steel);
-        for(let y of [.61,.91]){
-          strip(a,b,0,0,h+y-.09,h+y,steel);
-          strip(a,b,-.047,.047,h+y,h+y,shine)
+        // Ornamental iron railing: rectangular frame, closely spaced vertical rods and pointed oval finials.
+        function ironBar(t0,t1,w0,w1,y0,y1){
+          strip(t0,t1,w0,w0,h+y0,h+y1,steel);
+          strip(t0,t1,w1,w1,h+y0,h+y1,steel);
+          strip(t0,t0,w0,w1,h+y0,h+y1,steel);
+          strip(t1,t1,w0,w1,h+y0,h+y1,steel);
+          strip(t0,t1,w0,w1,h+y1,h+y1,shine);
+        }
+        ironBar(a,Math.min(a+.09,b),-.045,.045,.24,1.13);
+        ironBar(a,b,-.035,.035,.36,.42);
+        ironBar(a,b,-.035,.035,.91,.97);
+        let count=Math.max(1,Math.floor((b-a)/.30));
+        for(let k=0;k<count;k++){
+          let t=a+(k+.5)*(b-a)/count;
+          ironBar(t-.019,t+.019,-.019,.019,.42,1.04);
+          let rings=[[1.01,.014],[1.055,.047],[1.10,.063],[1.15,.045],[1.23,.003]];
+          for(let j=1;j<rings.length;j++)for(let n=0;n<6;n++){
+            let p=n*PI/3,q=(n+1)*PI/3;
+            let [y0,r0]=rings[j-1],[y1,r1]=rings[j];
+            let A=point(t+r0*Math.cos(p),r0*Math.sin(p),h+y0),B=point(t+r0*Math.cos(q),r0*Math.sin(q),h+y0),C=point(t+r1*Math.cos(q),r1*Math.sin(q),h+y1),D=point(t+r1*Math.cos(p),r1*Math.sin(p),h+y1);
+            face(A,B,C,steel);face(A,C,D,shine);
+          }
         }
         for(let k=1;k<4;k++){
           let t=a+(b-a)*k/4;
