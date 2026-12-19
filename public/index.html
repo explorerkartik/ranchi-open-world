@@ -89,7 +89,7 @@ button.go{margin-top:14px;background:var(--saffron);color:#1a1405;border:0;borde
 
 <canvas id="c"></canvas>
 <div class="hud" id="top">
-  <div class="pill" id="loc"><small id="zone">Ranchi, Jharkhand</small><span id="locName">Ranchi</span><div id="nearbyPlace"></div><div id="nextChowk"></div></div>
+  <div class="pill" id="loc"><small id="zone">Ranchi, Jharkhand</small><span id="locName">Ranchi</span><div id="nearbyPlace"></div><div id="sideLeft"></div><div id="sideRight"></div><div id="nextChowk"></div></div>
   <div class="pill" id="net">Solo</div>
   <div class="pill" id="demo" hidden>Ranchi · Demo map</div>
 </div>
@@ -213,7 +213,7 @@ const shopMat=new THREE.MeshBasicMaterial({map:canvasTex(2048,2048,g=>{
    g.save();g.translate(i%4*512,(i>>2)*512);
    g.fillStyle='#20282c';g.fillRect(0,0,512,512);
    g.fillStyle=['#9d3824','#173a45','#185347','#343039','#684429'][i%5];g.fillRect(0,0,512,126);
-   g.fillStyle='#fff3cf';g.textAlign='center';g.font='bold 55px sans-serif';g.fillText(name,256,83,480);
+   g.fillStyle='#fff3cf';g.textAlign='center';g.font='bold 55px sans-serif';/* Unmapped storefronts remain anonymous. */
    for(let j=0;j<6;j++){
     let x=6+84*j;g.fillStyle=j===2||j===3?'#294153':'#446073';g.fillRect(x,142,79,343);
     for(let y=235;y<480&&j!==2&&j!==3;y+=76){
@@ -2256,6 +2256,18 @@ function updateLoc(x,z){
   let next=nextSquare(x,z,Math.sin(h),Math.cos(h));
   $('nextChowk').textContent=next?((next.air?'Direct':next.turn?'U-turn':'Next')+' · '+next.name+' · '+km(next)):'';
 
+  // Only mapped names, independently selected for each side of travel.
+  let sides=[null,null],scores=[Infinity,Infinity];
+  if(!MAP.demo)for(let [name,X,Z] of localNames){
+    let dx=X-x,dz=Z-z,d=Math.hypot(dx,dz);
+    if(d<3||d>100)continue;
+    let lateral=-dx*Math.cos(h)+dz*Math.sin(h);
+    if(Math.abs(lateral)<3)continue;
+    let k=lateral<0?0:1;
+    if(d<scores[k]){scores[k]=d;sides[k]=name+' · '+Math.round(d)+' m'}
+  }
+  $('sideLeft').textContent='Left: '+(sides[0]||'—');
+  $('sideRight').textContent='Right: '+(sides[1]||'—');
   let best=null,bd=Infinity,zone='Ranchi',limit=1700;
   for(let [name,X,Z] of districts){
    let d=Math.hypot(x-X,z-Z);if(d<limit){limit=d;zone=name}
