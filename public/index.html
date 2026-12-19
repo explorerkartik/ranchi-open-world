@@ -52,7 +52,7 @@ body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--body);overf
 #plist .b{text-align:left;text-transform:none;letter-spacing:.02em;font-size:14px}
 #plist .b small{display:block;color:var(--muted);font-weight:400;font-size:11px}
 #bmwrap{position:relative;max-width:min(92vw,calc(100dvh - 142px));margin:0 auto}
-#bigmap .b{padding:9px 8px;letter-spacing:0}#bm{width:100%;display:block;border-radius:8px;background:#0c0f20;cursor:crosshair}
+#bigmap .b{padding:9px 5px;font-size:11px;letter-spacing:0}#bm{width:100%;display:block;border-radius:8px;background:#0c0f20;cursor:crosshair}
 #bmnote{color:var(--muted);font-size:13px;margin:10px 0}
 .close{position:absolute;right:0;top:0}
 .card{position:fixed;inset:0;z-index:7;display:flex;align-items:center;justify-content:center;padding:20px;background:linear-gradient(180deg,rgba(10,12,28,.35),rgba(10,12,28,.86));overflow:auto}
@@ -106,14 +106,14 @@ button.go{margin-top:14px;background:var(--saffron);color:#1a1405;border:0;borde
   <div id="bmwrap" style="max-width:720px"><button class="b close" id="pClose" type="button">Close</button><h2>Places</h2><div id="plist"></div></div>
 </div>
 <div id="bigmap" hidden>
-  <div id="bmwrap"><button class="b close" id="mClose" type="button">Close</button><div style="display:flex;gap:5px;margin-bottom:8px"><button class="b" id="cityView">City</button><button class="b" id="regionView">Full</button><button class="b" id="planView" aria-pressed="false">2037</button></div>
+  <div id="bmwrap"><button class="b close" id="mClose" type="button">Close</button><div style="display:flex;gap:5px;margin-bottom:8px"><button class="b" id="streetView">Street</button><button class="b" id="cityView">City</button><button class="b" id="regionView">Full</button><button class="b" id="planView" aria-pressed="false">2037</button></div>
     <canvas id="bm" width="1000" height="1000"></canvas>
     <div id="bmnote">Ranchi · North ↑ · Tap to travel · 2037 = proposed routes</div></div>
 </div>
 
 <div class="card" id="start">
   <div class="box">
-    <div class="tag">Phase 01 · City Drive · 10</div>
+    <div class="tag">Phase 01 · City Drive · 11</div>
     <h1>RAN<em>CHI</em></h1>
     <p>Paidal ghoom, gaadi chala, Ring Road pe daud. 10 litti chokha dhundh. Dost bhi isi city mein dikhenge.</p>
     <div class="keys">
@@ -1995,10 +1995,11 @@ function drawMini(px,pz){
   mg.restore();
 }
 var bm=$('bm'),bg=bm.getContext('2d'),bmScale=1,bmOx=0,bmOz=0;
-let regional=false,planning=false;
-$('cityView').onclick=()=>{regional=false;drawBig()};
-$('regionView').onclick=()=>{regional=true;drawBig()};
-$('planView').onclick=()=>{planning=!planning;if(planning)regional=true;drawBig()};
+let regional=false,planning=false,street=true;
+$('streetView').onclick=()=>{street=true;regional=planning=false;drawBig()};
+$('cityView').onclick=()=>{street=false;regional=false;drawBig()};
+$('regionView').onclick=()=>{street=false;regional=true;drawBig()};
+$('planView').onclick=()=>{street=false;planning=!planning;if(planning)regional=true;drawBig()};
 function traceMap(p){
  bg.beginPath();
  for(let i=0;i<p.length;i+=2)bg[i?'lineTo':'moveTo']((p[i]-bmOx)*bmScale,(p[i+1]-bmOz)*bmScale)
@@ -2007,15 +2008,40 @@ function drawBigBase(){
   var pad=40,w=bounds.x1-bounds.x0||1,h=bounds.z1-bounds.z0||1,W=bm.width;
   bmScale=(W-pad*2)/Math.max(w,h);bmOx=bounds.x0-pad/bmScale;bmOz=bounds.z0-pad/bmScale;
   if(!regional){
-    bmScale=W/12500;bmOx=(mode==='car'?car.x:P.x)-6250;bmOz=(mode==='car'?car.z:P.z)-6250
+    let span=street?2200:12500;
+    bmScale=W/span;bmOx=(mode==='car'?car.x:P.x)-span/2;bmOz=(mode==='car'?car.z:P.z)-span/2
   }else{bmOx=(bounds.x0+bounds.x1-W/bmScale)/2;bmOz=(bounds.z0+bounds.z1-W/bmScale)/2}
-  $('cityView').classList.toggle('on',!regional);$('regionView').classList.toggle('on',regional);
+  $('streetView').classList.toggle('on',street);$('cityView').classList.toggle('on',!regional&&!street);$('regionView').classList.toggle('on',regional);
   $('planView').classList.toggle('on',planning);$('planView').setAttribute('aria-pressed',planning);
   $('bmnote').textContent=planning?'UDHD Ranchi 2037 · Orange dashes = selected proposed corridors (approx.) · Travel off':'Ranchi · North ↑ · Tap to travel · 2037 = proposed routes';
-  bg.fillStyle='#0c0f20';bg.fillRect(0,0,W,W);
+  bg.fillStyle=street?'#ebe9df':'#0c0f20';bg.fillRect(0,0,W,W);
+  if(street){
+    bg.fillStyle='#cfc7bc';
+    for(let i=Math.floor(bmOx/CH)-1;i<=Math.ceil((bmOx+2200)/CH);i++)
+      for(let j=Math.floor(bmOz/CH)-1;j<=Math.ceil((bmOz+2200)/CH);j++)
+        for(let b of bmap.get(ck(i,j))||[]){traceMap(b.pts);bg.fill()}
+  }
   if(!MAP.demo){traceMap(airportArea);bg.fillStyle='#434463';bg.fill()}
   waterPolys.forEach(function(wp){bg.fillStyle='#2d78b8';bg.beginPath();for(var i=0;i<wp.p.length;i+=2){var x=(wp.p[i]-bmOx)*bmScale,y=(wp.p[i+1]-bmOz)*bmScale;if(i===0)bg.moveTo(x,y);else bg.lineTo(x,y);}bg.fill();});
   bg.lineCap='round';bg.lineJoin='round';
+  if(street){
+    // Show the same connected road segments as the driving simulation.
+    let roads=new Set();
+    for(let i=Math.floor(bmOx/CH)-1;i<=Math.ceil((bmOx+2200)/CH);i++)
+      for(let j=Math.floor(bmOz/CH)-1;j<=Math.ceil((bmOz+2200)/CH);j++)
+        for(let r of segs.get(ck(i,j))||[])roads.add(r);
+    for(let edge of [true,false])for(let cls=4;cls>=0;cls--){
+      bg.strokeStyle=edge?'#a79f91':cls<=1?'#ffb649':cls===2?'#ffda85':'#fff';
+      bg.lineWidth=Math.max(3,ROADW[cls]*bmScale*1.6)+(edge?2:0);
+      bg.beginPath();
+      for(let r of roads)if(r.cls===cls){
+        bg.moveTo((r.x1-bmOx)*bmScale,(r.z1-bmOz)*bmScale);
+        bg.lineTo((r.x2-bmOx)*bmScale,(r.z2-bmOz)*bmScale)
+      }
+      bg.stroke()
+    }
+    return
+  }
   for(var pass=0;pass<4;pass++){
     MAP.roads.forEach(function(r){
       var cls=r[0],ring=r[1];
@@ -2037,8 +2063,28 @@ function drawBig(){
   }
   let occupied=[[0,935,295,1000],[488,488,512,512]];
   bg.font='bold 27px Arial';bg.fillStyle='#fff';
-  let km=regional?5:2;
-  bg.fillRect(24,971,km*1000*bmScale,4);bg.fillText(km+' km',24,961);
+  let km=street ? 0.5 : regional ? 5 : 2;if(street){bg.fillStyle='#172f42';bg.font='bold 32px Arial'}
+  bg.fillRect(24,971,km*1000*bmScale,4);bg.fillText(street?'500 m':km+' km',24,961);
+  if(street&&!MAP.demo){
+    // Approximate local labels around Firayalal. No changes to driving geometry.
+    for(let [name,X,Z,angle] of [
+      ['Kutchery Road',1440,-3240,-1.36],['Morabadi Road',1815,-3400,-1.38],
+      ['Hazaribagh Road',2240,-3020,-.03],['Purulia Road',2240,-2680,.04],
+      ['Main Road',1600,-2250,1.32],['Line Tank Talab',1628,-3400,0]
+    ]){
+      let x=(X-bmOx)*bmScale,y=(Z-bmOz)*bmScale;
+      bg.save();bg.font=name.endsWith('Talab')?'bold 18px Arial':'bold 24px Arial';
+      let length=name.endsWith('Talab')?39:bg.measureText(name).width/2;
+      let dx=Math.abs(Math.cos(angle))*length+14,dy=Math.abs(Math.sin(angle))*length+14;
+      if(x>dx&&y>dy&&x<W-dx&&y<W-dy&&!occupied.some(([a,b,c,d])=>x-dx<c&&x+dx>a&&y-dy<d&&y+dy>b)){
+        occupied.push([x-dx,y-dy,x+dx,y+dy]);
+        bg.translate(x,y);bg.rotate(angle);bg.textAlign='center';bg.textBaseline='middle';
+        bg.lineWidth=6;bg.strokeStyle='#fffdf1';if(name.endsWith('Talab')){bg.strokeText('Line Tank',0,-9);bg.strokeText('Talab',0,10)}else bg.strokeText(name,0,0);
+        bg.fillStyle=name.endsWith('Talab')?'#136690':'#493b29';if(name.endsWith('Talab')){bg.fillText('Line Tank',0,-9);bg.fillText('Talab',0,10)}else bg.fillText(name,0,0)
+      }
+      bg.restore()
+    }
+  }
   function priority(p){return /Albert Ekka|Airport|Dam|Ranchi Lake|Junction/.test(p.name)?0:p.kind==='chowk'?1:2}
   for(let p of places.slice().sort((a,b)=>priority(a)-priority(b))){
     if(p.kind==='ring')continue;
@@ -2053,7 +2099,7 @@ function drawBig(){
   }
   others.forEach(function(o){bg.fillStyle='#7dffc2';bg.beginPath();bg.arc((o.group.position.x-bmOx)*bmScale,(o.group.position.z-bmOz)*bmScale,5,0,7);bg.fill();});
   var ex=mode==='car'?car.x:P.x,ez=mode==='car'?car.z:P.z;
-  bg.fillStyle='#fff';bg.strokeStyle='#000';bg.lineWidth=2;bg.beginPath();bg.arc((ex-bmOx)*bmScale,(ez-bmOz)*bmScale,8,0,7);bg.fill();bg.stroke();
+  bg.fillStyle=street?'#006aff':'#fff';bg.strokeStyle=street?'#fff':'#000';bg.lineWidth=3;bg.beginPath();bg.arc((ex-bmOx)*bmScale,(ez-bmOz)*bmScale,8,0,7);bg.fill();bg.stroke();
 }
 function toggleMap(){var b=$('bigmap');b.hidden=!b.hidden;if(!b.hidden)drawBig();}
 bm.addEventListener('click',function(e){
