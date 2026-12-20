@@ -6,6 +6,13 @@ import { project, placePickups, drawGuidance, cameraFraction } from './navigatio
 import { setupGarage, setupControls } from './interface.mjs';
 import { createRig, copyRig } from './characters.mjs';
 import { connectPlayers } from './multiplayer.mjs';
+import { createVehicleAudio } from './vehicle-audio.mjs';
+
+const vehicleAudio = createVehicleAudio();
+// A pointer-up/click or keyboard event unlocks audio on touch and desktop browsers.
+for (const event of ['pointerup', 'click', 'keydown'])
+  window.addEventListener(event, () => { void vehicleAudio.unlock(); }, { capture: true, passive: true });
+document.addEventListener('visibilitychange', () => { if (document.hidden) vehicleAudio.silence(); });
 
 var $ = function (id) {
   return document.getElementById(id);
@@ -3650,13 +3657,11 @@ var stick = $('stick'),
 let pinch = null,
   brakePointer = null;
 function playHorn() {
-  if (mode === 'car') {
-    tone(392, 0.34, 0.076, 'sawtooth');
-    tone(494, 0.34, 0.06, 'sawtooth');
-  }
+  if (mode === 'car' && !ride) void vehicleAudio.horn(car.mesh.userData.model);
 }
 function clearInputs() {
   keys = {};
+  vehicleAudio.silence();
   joy = look = pinch = null;
   runBtn = braking = false;
   brakePointer = null;
@@ -3971,7 +3976,6 @@ beams.position.set(0, 0.79, car.mesh.userData.L + 0.16);
 beams.target.position.set(0, -0.44, 16);
 car.mesh.add(beams, beams.target);
 let lightsOn = false,
-  audioCtx,
   radioTimer = null;
 function lights() {
   lightsOn = !lightsOn;
@@ -3979,29 +3983,13 @@ function lights() {
   car.mesh.userData.headlamp.color.setHex(lightsOn ? 0xfffffc : 0x83949c);
   $('lights').setAttribute('aria-pressed', String(lightsOn));
 }
-function tone(hz, duration, gain, type = 'sine') {
-  let A = window.AudioContext || window.webkitAudioContext;
-  if (!A) return;
-  if (!audioCtx) audioCtx = new A();
-  if (audioCtx.state === 'suspended') audioCtx.resume();
-  let osc = audioCtx.createOscillator(),
-    amp = audioCtx.createGain(),
-    t = audioCtx.currentTime;
-  osc.type = type;
-  osc.frequency.value = hz;
-  amp.gain.setValueAtTime(0.0001, t);
-  amp.gain.exponentialRampToValueAtTime(gain, t + 0.015);
-  amp.gain.exponentialRampToValueAtTime(0.0001, t + duration);
-  osc.connect(amp);
-  amp.connect(audioCtx.destination);
-  osc.start(t);
-  osc.stop(t + duration + 0.01);
-}
+const tone = vehicleAudio.tone;
 function radio() {
   if (radioTimer !== null) {
     clearInterval(radioTimer);
     radioTimer = null;
   } else {
+    void vehicleAudio.unlock();
     let beat = 0;
     function groove() {
       let i = beat++ % 32,
@@ -5057,10 +5045,12 @@ function frame(now) {
   });
   updateOthers(dt);
   if (!MAP) {
+    vehicleAudio.silence();
     requestAnimationFrame(frame);
     return;
   }
   if (started && (!$('bigmap').hidden || !$('places').hidden || $('controls').open || !$('win').hidden)) {
+    vehicleAudio.silence();
     requestAnimationFrame(frame);
     return;
   }
@@ -5108,11 +5098,12 @@ function frame(now) {
     document.body.classList.toggle('driving', driving);
     if (driving !== previousDriving) {
       $('hint').textContent = driving
-        ? 'WASD   Drive   ·   Space   Brake   ·   B   Cockpit   ·   F   Exit'
+        ? 'WASD   Drive   ·   Space   Brake   ·   H   Horn   ·   B   Cockpit   ·   F   Exit'
         : 'WASD   Move   ·   Shift   Run   ·   C   Call ride   ·   ?   Controls';
       previousDriving = driving;
     }
     if (!driving) $('pump').hidden = true;
+    if (!driving || document.hidden) vehicleAudio.silence();
     if (!driving && radioTimer !== null) radio();
     if (!driving) car.mesh.userData.tail.color.setHex(lightsOn ? 0xda1622 : 0x951018);
     $('jump').textContent = mode === 'car' ? 'Brake' : 'Jump';
@@ -5171,6 +5162,9 @@ function frame(now) {
       collectAt(P.x, P.z, 2.8);
     } else {
       updateCar(dt, iy, ix, keys.Space || braking);
+      if (!document.hidden) vehicleAudio.update({
+        speed: car.v, pedal: car.pedal, fuel: car.fuel, model: car.mesh.userData.model
+      });
       tx = car.x;
       tz = car.z;
       collectAt(car.x, car.z, 4);

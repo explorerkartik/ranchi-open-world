@@ -390,8 +390,8 @@ input:focus-visible {
 #acts .b {
   min-width: 104px;
 }
-#horn {
-  display: none;
+#horn:not([hidden]) {
+  display: block;
 }
 #hint {
   padding: 9px 15px;
@@ -433,9 +433,6 @@ input:focus-visible {
   font-size: clamp(44px, 8vw, 76px);
 }
 @media (pointer: coarse) {
-  #horn {
-    display: block;
-  }
   #menu .b {
     padding: 7px;
   }

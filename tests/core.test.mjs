@@ -94,3 +94,45 @@ test('Remote appearance updates, legacy model fallback and leaving', () => {
   assert.equal(net.others.size, 0);
   assert.equal(disposed, 2);
 });
+
+test('Engine responds to speed and throttle, with distinct two-wheeler sound and electric idle', async () => {
+  const { engineSound } = await import('../public/src/vehicle-audio.mjs');
+  const idle = engineSound({ model: 1 });
+  const rev = engineSound({ model: 1, speed: 5, pedal: 1 });
+  assert.ok(idle.volume > 0 && rev.volume > idle.volume && rev.frequency > idle.frequency);
+  assert.notEqual(engineSound({ model: 14, speed: 5, pedal: 1 }).frequency, rev.frequency);
+  assert.equal(engineSound({ model: 13 }).volume, 0);
+  assert.ok(engineSound({ model: 13, speed: 5, pedal: 1 }).volume > 0);
+  assert.equal(engineSound({ driving: false }).volume, 0);
+  assert.equal(engineSound({ fuel: 0 }).volume, 0);
+  assert.equal(engineSound({ speed: -5, pedal: -1 }).frequency, rev.frequency);
+});
+
+test('Vehicle audio unlocks once, reuses its engine graph and plays both horn notes', async () => {
+  const { createVehicleAudio } = await import('../public/src/vehicle-audio.mjs');
+  let instance, created = 0, resumed = 0, starts = 0;
+  const param = () => ({ value: 0, setTargetAtTime(v) { this.value = v; }, setValueAtTime() {}, exponentialRampToValueAtTime() {} });
+  const node = () => ({ connect() {}, disconnect() {} });
+  class Context {
+    constructor() { instance = this; created++; this.state = 'suspended'; this.currentTime = 1; this.destination = {}; this.gains = []; }
+    resume() { resumed++; this.state = 'running'; return Promise.resolve(); }
+    createOscillator() { return { ...node(), frequency: param(), start() { starts++; }, stop() {} }; }
+    createGain() { const gain = { ...node(), gain: param() }; this.gains.push(gain); return gain; }
+    createBiquadFilter() { return { ...node(), frequency: param(), Q: param() }; }
+  }
+  const audio = createVehicleAudio(() => Context);
+  audio.update({ speed: 1 });
+  assert.equal(created, 0);
+  assert.equal(await audio.unlock(), true);
+  audio.update({ speed: 1 });
+  audio.update({ speed: 3, pedal: 1 });
+  assert.equal(starts, 2);
+  assert.ok(instance.gains[1].gain.value > 0);
+  audio.silence();
+  assert.equal(instance.gains[1].gain.value, 0);
+  assert.equal(await audio.horn(1), true);
+  assert.equal(starts, 4);
+  assert.equal(created, 1);
+  assert.equal(resumed, 1);
+  assert.equal(await createVehicleAudio(() => undefined).horn(), false);
+});
