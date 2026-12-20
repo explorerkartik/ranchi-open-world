@@ -605,6 +605,11 @@ function prepare(m) {
           ring,
           width: ring ? 10 : ROADW[cls]
         };
+        if (!m.demo && ri === 61 && (sz + ez)/2 < -2999.7) {
+          segment.plaza = true;
+          segment.width = 14;
+          segment.streetName = 'Plaza Chowk Road';
+        }
         if (r[3]) {
           segment.y1 = rise(along);
           along += len / n;
@@ -992,6 +997,7 @@ function quadStrip(pos, col, nor, x1, z1, x2, z2, w, y, c) {
 }
 const medianCache = new WeakMap();
 function roadRuns(s) {
+  if (s.plaza) return [];
   if (!medianCache.has(s)) medianCache.set(s, medianRuns(s, squares, nearby, distanceTo));
   return medianCache.get(s);
 }
@@ -1206,13 +1212,13 @@ function buildRoads(i, j, details = true) {
             face(c, f, a, color);
           }
         }
-        if (side === 1) {
+        if (side === 1 || s.plaza) {
           let gray = [0.29, 0.31, 0.32];
           band(0, 0.68, 0.21, 0.15, gray);
           band(0.68, 6.65, 0.109, 0.062, gray);
-          band(6.65, 7.17, 0.072, 0.052, gray, 0, -2);
-          band(7.17, 7.3, 0.21, 0.35, gray, -2);
-          disk(X + 2 * dz, Z - 2 * dx, 0.21, 7.16, [0.99, 0.93, 0.78], 8);
+          band(6.65, 7.17, 0.072, 0.052, gray, 0, -2*side);
+          band(7.17, 7.3, 0.21, 0.35, gray, -2*side);
+          disk(X + 2 * side * dz, Z - 2 * side * dx, 0.21, 7.16, [0.99, 0.93, 0.78], 8);
         } else {
           band(0.02, 3, 0.16, 0.085, [0.23, 0.14, 0.085]);
           let h = 4.2 + Math.abs(x1 % 1);
@@ -1248,6 +1254,10 @@ function buildRoads(i, j, details = true) {
               );
         }
       }
+    if (s.plaza && !junction) {
+      for (let w of [-3.5,3.5]) for (let a=0;a<d;a+=8)
+        strip(a,Math.min(d,a+3),w-.065,w+.065,h+.009,h+.009,white);
+    }
     divider(s,h,point,strip);
     if (s.circle && !junction) {
       let [x, z, r] = s.circle;
@@ -2117,6 +2127,7 @@ function toastOnceEmpty(c) {
 function refuel() {
   if (mode !== 'car' || Math.abs(car.v) > 0.5 || !car.stop) return;
   car.empty = false;
+  resetEngine();
   car.fuel = 100;
   toast(car.mesh.userData.ev ? 'Battery charged' : 'Tank full');
 }
@@ -2126,7 +2137,7 @@ function tank(c, dt) {
   c.stop = places.find((p) => p.road && p.kind === 'fuel' && Math.hypot(c.x - p.road.x, c.z - p.road.z) < 18);
   $('pump').hidden = !c.stop || Math.abs(c.v) > 0.5;
   $('pump').textContent = c.mesh.userData.ev ? 'Charge · G' : 'Refuel · G';
-  $('tank').textContent = (c.mesh.userData.ev ? 'EV ' : 'Fuel ') + Math.ceil(c.fuel) + '%';
+  $('tank').textContent = (c.mesh.userData.ev ? 'EV ' : 'Fuel ') + Math.ceil(c.fuel) + '%' + (c.damage ? ' · Engine '+(100-c.damage)+'%' : '');
 }
 
 const entrances = [],
@@ -3067,7 +3078,7 @@ function roadGuides(m) {
     for (let [b, len] of n.adj) if (b !== via && b.routes.length < 5) put({ n: b, p, d: d + len, via: n });
   }
   // Distances to district markers use the same connected streets as the HUD.
-  const markers = {H:['Harmu Road',-675,-1562],R:['Ratu Road',-710,-4150],
+  const markers = {D:['Radium Road',1560,-3885],H:['Harmu Road',-675,-1562],R:['Ratu Road',-710,-4150],
     K:['Kanke Road',300,-5620],M:['Morabadi',1863,-5172],L:['Lalpur Road',2933,-3102],
     S:['Shaheed Chowk',1401,-2964],J:['Jail More Chowk',1923,-3753],P:['Plaza Chowk',2227,-3000],
     A:['Albert Ekka Chowk',1576,-2870],C:['Kutchery Chowk',1595,-3846],N:['Nucleus Mall',2232,-3610]};
@@ -3094,7 +3105,7 @@ function roadGuides(m) {
     }).filter(r=>r.d>18);
   }
   const west=[['H','←'],['R','↑'],['K','→']];
-  const katch=[['M','←','Morabadi via Radium Road'],['L','↑'],['S','→']];
+  const katch=[['D','←'],['L','↑','Lalpur'],['S','→']];
   function storeBoard(b){
     const k=ck(Math.floor(b.x/100),Math.floor(b.z/100));
     if(!boardBins.has(k))boardBins.set(k,[]);
@@ -3120,7 +3131,7 @@ function roadGuides(m) {
   fixedBoard(4261,610,-3858,-1,[west[1]]);
   fixedBoard(284,787,-3850,1,[west[2]]);
   fixedBoard(68,1510,-3850,1,katch);
-  fixedBoard(63,1533,-3990,1,[['M','↑','Radium Road · Morabadi']]);
+  fixedBoard(63,1533,-3990,1,[['D','↑']]);
   fixedBoard(78,1700,-3830,1,[['J','↑'],['N','↑'],['L','↑']]);
   fixedBoard(61,2210,-3140,1,[['L','←','Lalpur'],['P','↑'],['A','→']]);
   function corridor(b,t){
@@ -3133,7 +3144,7 @@ function roadGuides(m) {
     if([78,19326].includes(w))return rows(b,dir>0?
       [...(b.x<1923?[['J','↑']]:[]),...(b.x<2232?[['N','↑'],['P','→']]:[]),['L','↑']]:
       [...(b.x>2232?[['N','↑'],['P','←']]:[]),...(b.x>1923?[['J','↑']]:[]),['C','↑']]);
-    if(w===63&&t*b.dz<0)return rows(b,[['M','↑','Radium Road · Morabadi']]);
+    if(w===63&&t*b.dz<0)return rows(b,[['D','↑']]);
     if(w===79)return rows(b,dir>0?[...(b.x<2227?[['P','↑'],['N','←']]:[]),['L','↑','Lalpur']]:
       [...(b.x>2227?[['P','↑'],['N','→']]:[]),['A','↑']]);
     if(w===61&&b.z<-3000)return rows(b,t*b.dz>0?[['L','←','Lalpur'],['P','↑'],['A','→']]:[['N','↑'],['C','←'],['L','→']]);
@@ -3177,15 +3188,15 @@ function roadGuides(m) {
     const i = Math.floor(x/100), j = Math.floor(z/100);
     let busy = false;
     for (let u=i-1; u<=i+1; u++) for (let v=j-1; v<=j+1; v++)
-      if (boardBins.get(ck(u,v))?.some(b => Math.hypot(x-b.x,z-b.z) < (b.ad ? 85 : 32))) busy = true;
+      if (boardBins.get(ck(u,v))?.some(b => Math.hypot(x-b.x,z-b.z) < (b.ad ? 54 : 24))) busy = true;
     if (busy || squares.some(q => Math.hypot(x-q.x,z-q.z) < q.radius+20)) continue;
     const dx = (s.x2-s.x1)/len, dz = (s.z2-s.z1)/len;
-    const p = findRoadsidePosition({x,z,dx,dz,width:s.width,offsets:[2.4]}, candidate => {
-      for (let k=0; k<=6; k++) {
+    const p = findRoadsidePosition({x,z,dx,dz,width:s.width,offsets:[2.4,1.7],shifts:[0,0.28*len,-0.28*len]}, candidate => {
+      for (let k=0; k<=8; k++) {
         const X = candidate.px+candidate.side*dz*k, Z = candidate.pz-candidate.side*dx*k;
         if (paved(X,Z) || inWater(X,Z)) return false;
       }
-      return roadsideClear({...candidate,side:-candidate.side},5.1,1.6);
+      return roadsideClear({...candidate,side:-candidate.side},7.6,1.1);
     });
     if (!p) continue;
     const key = ck(i,j);
@@ -3495,7 +3506,7 @@ function showBoards(x, z) {
         if (d < 185) all.push({ d, b });
       }
   all.sort((a, b) => a.d - b.d);
-  let count = Math.min(14, all.length);
+  let count = Math.min(22, all.length);
   for (let k = 0; k < count; k++) {
     let { b } = all[k],
       item = boardPool[k] || (boardPool[k] = roadBoard()),
@@ -3504,9 +3515,9 @@ function showBoards(x, z) {
     if (item.b === b) continue;
     item.b = b;
     let { dx, dz, side, s } = b;
-    g.scale.set(b.ad?1:b.single?0.87:b.featured?1.39:1.03,1,1);
+    g.scale.set(b.ad?1.5:b.single?0.87:b.featured?1.39:1.03,1,1);
     for(const child of g.children.slice(3)){
-      child.scale.y=b.ad?1:b.single?0.82:b.featured?1.62:1.35;
+      child.scale.y=b.ad?1.55:b.single?0.82:b.featured?1.62:1.35;
       child.position.y=6.23-0.75*child.scale.y;
     }
     g.position.set(b.px, 0, b.pz);
@@ -4034,8 +4045,7 @@ $('run').addEventListener('click', function () {
   $('run').classList.toggle('on', runBtn);
 });
 $('act').addEventListener('click', function () {
-  if (mode === 'car' || nearCar()) actEnterExit();
-  else callCar();
+  actEnterExit();
 });
 $('bPlaces').addEventListener('click', function () {
   $('places').hidden = false;
@@ -4066,6 +4076,7 @@ try {
 function begin() {
   leaveMall();
   life.reset();
+  resetEngine();
   car.fuel = 100;
   car.empty = false;
   car.lastDial = null;
@@ -4176,6 +4187,7 @@ function callCar() {
     car.z = tz;
     car.h = Math.atan2(fx, fz);
   }
+  if (car.damage>=100) resetEngine();
   car.level = 0;
   car.v = 0;
   car.pedal = car.lean = car.steer = 0;
@@ -4204,12 +4216,105 @@ function blockVehicle(x, z, X, Z, h, mesh) {
   else v = v < 0 ? -L : L;
   return [X + c * u + s * v, Z - s * u + c * v];
 }
+function impact(speed) {
+  if (speed < 1.6 || car.cooldown > 0 || car.damage >= 100) return;
+  car.cooldown = .55;
+  car.damage = Math.min(100, (car.damage || 0) + Math.ceil(Math.min(48,1.25*speed+.05*speed*speed)));
+  toast(car.damage >= 100 ? 'Engine failed · Exit and switch cars' : 'Engine health '+(100-car.damage)+'%');
+}
+function clearPush(t,x,z) {
+  const out = {};
+  for (const a of [-1.32,0,1.32]) {
+    const X=x+a*Math.sin(t.h), Z=z+a*Math.cos(t.h);
+    if (t.y > .85) {
+      if (!deck(X,Z,t.y)) return false;
+      collideMedian(X,Z,.93,out,t.y);
+    } else {
+      if (inWater(X,Z)) return false;
+      collideBoxes(X,Z,.93,out,t.y);
+    }
+    if(out.hit) return false;
+    for(const o of life.cars) {
+      if(o===t || Math.abs(t.y-o.y)>1.8) continue;
+      const dx=Math.sin(o.h), dz=Math.cos(o.h);
+      const k=clamp((X-o.x)*dx+(Z-o.z)*dz,-1.32,1.32);
+      if(Math.hypot(X-o.x-k*dx,Z-o.z-k*dz)<1.84) return false;
+    }
+    if(life.walkers.some(o=>Math.hypot(X-o.x,Z-o.z)<1.34)) return false;
+  }
+  return true;
+}
+function shoveTraffic(t,dt) {
+  const sign=Math.sign(car.v)||1, dx=sign*Math.sin(car.h), dz=sign*Math.cos(car.h);
+  const lateral=(t.x-car.x)*dz-(t.z-car.z)*dx;
+  const side=t.slideSide || (lateral<0?-1:1);
+  const speed=Math.abs(car.v);
+  impact(Math.max(0,speed-t.v*Math.cos(t.h-car.h)*sign));
+  t.pushTime=.85;
+  t.v=0;
+  t.pushSpeed=Math.min(8,1.8+speed*.48);
+  t.pushX=dx; t.pushZ=dz; t.slideSide=side;
+  movePushed(t,dt);
+}
+function movePushed(t,dt) {
+  const step=Math.min(.32,t.pushSpeed*dt);
+  const dx=t.pushX,dz=t.pushZ;
+  for(const angle of [.85*t.slideSide,1.45*t.slideSide,-.85*t.slideSide,-1.45*t.slideSide,0]) {
+    const x=t.x+step*(dx*Math.cos(angle)+dz*Math.sin(angle));
+    const z=t.z+step*(dz*Math.cos(angle)-dx*Math.sin(angle));
+    if(!clearPush(t,x,z)) continue;
+    t.x=x; t.z=z;
+    if(angle) t.slideSide=Math.sign(angle);
+    break;
+  }
+  t.pushSpeed*=Math.exp(-3.5*dt);
+}
+function nearbyTraffic() {
+  if(mode!=='foot'||ride||insideMall) return null;
+  let best=null, d=nearCar()?Math.min(4.6,Math.hypot(P.x-car.x,P.z-car.z)):4.6;
+  for(const t of life.cars) {
+    const r=Math.hypot(t.x-P.x,t.z-P.z);
+    if(r<d && t.y<.85 && Math.abs(t.y-P.level)<1.2 && Math.abs(t.v)<3) {best=t;d=r;}
+  }
+  return best;
+}
+function resetEngine(){
+  car.damage=car.cooldown=0;
+  if(engineFx) engineFx.visible=false;
+}
+let engineFx;
+function showDamage() {
+  if(!car.present || !(car.damage>=55)) { if(engineFx)engineFx.visible=false;return; }
+  if(!engineFx) {
+    engineFx=new THREE.Group();
+    const geo=new THREE.IcosahedronGeometry(1,0);
+    for(let i=0;i<14;i++) {
+      const puff=new THREE.Mesh(geo,new THREE.MeshBasicMaterial({transparent:true,depthWrite:false}));
+      engineFx.add(puff);
+    }
+    scene.add(engineFx);
+  }
+  engineFx.visible=true;
+  const l=car.mesh.userData.L*.72;
+  engineFx.position.set(car.x+l*Math.sin(car.h),car.level+.86,car.z+l*Math.cos(car.h));
+  const time=performance.now()/1000;
+  engineFx.children.forEach((p,i)=>{
+    const fire=i<7, u=(time*(fire?2.5:.72)+i*.37)%1;
+    p.visible=!fire || car.damage>=100;
+    p.position.set(.24*Math.sin(i*5+time),u*(fire?1.1:2.4),.21*Math.cos(i+time));
+    p.material.color.setHex(fire?(i%2?0xff5214:0xffc332):0x44484b);
+    p.material.opacity=(1-u)*(fire ? .98 : .61);
+    const r=fire ? .23*(1-u):.12+.42*u;
+    p.scale.set(r,fire?r*2.6:r,r);
+  });
+}
 function actEnterExit() {
   if (insideMall) return;
   if (ride || jumpY > 0) return;
   if (portrait) focusFace();
   cockpit = false;
-  if (mode === 'foot' && !nearCar()) return callCar();
+  const target=nearbyTraffic();
+  if (!target && mode === 'foot' && !nearCar()) return callCar();
   let enter = mode === 'foot';
   if (!enter && Math.abs(car.v) > 1.6) return toast('Brake to stop before getting out');
   car.v = car.pedal = car.lean = car.steer = 0;
@@ -4217,6 +4322,22 @@ function actEnterExit() {
   jumpV = 0;
   if (!enter && car.level > 0.85) return toast('Exit at the end of the bridge');
   if (!enter) P.mesh.userData.body.position.y = 0.053;
+  if (target) {
+    const free=[1,-1].some(side=>{
+      const x=target.x+side*Math.cos(target.h)*1.64,z=target.z-side*Math.sin(target.h)*1.64;
+      collideBoxes(x,z,.4,tmp);
+      return !tmp.hit && !inWater(x,z);
+    });
+    if(!free) return toast('Door blocked');
+    selectVehicle(target.model ?? [1,0,8,9,7,3][target.id%6],target.paintIndex ?? [2,0,7,4,1,5][target.id%6]);
+    life.cars.splice(life.cars.indexOf(target),1);
+    Object.assign(car,{x:target.x,z:target.z,h:target.h,level:target.y,present:true,fuel:100,empty:false,stop:null});
+    resetEngine();
+    scene.add(car.mesh);
+    car.mesh.position.set(car.x,car.level,car.z);
+    car.mesh.rotation.y=car.h;
+    car.mesh.visible=true;
+  }
   let side = enter && (P.x - car.x) * Math.cos(car.h) - (P.z - car.z) * Math.sin(car.h) < 0 ? -1 : 1;
   let x = car.x + side * Math.cos(car.h) * 1.64,
     z = car.z - side * Math.sin(car.h) * 1.64;
@@ -4275,7 +4396,10 @@ function updateCar(dt, thr, st, brake) {
   car.mesh.userData.reverse.color.setHex(car.v < -0.1 ? 0xffffff : 0x604e4b);
   var c = car,
     prev = car.v;
+  c.cooldown=Math.max(0,(c.cooldown||0)-dt);
   tank(c, dt);
+  if(c.damage>=100) {thr=0;brake=true;}
+  else if(c.damage>40) thr*=1-(c.damage-40)*.009;
   if (!c.fuel) {
     thr = 0;
     if (Math.abs(c.v) < 0.2) toastOnceEmpty(c);
@@ -4301,17 +4425,20 @@ function updateCar(dt, thr, st, brake) {
     nx = tmp.x;
     nz = tmp.z;
     c.v *= -0.25;
-    toast('Thok diya!');
+    impact(Math.abs(prev));
   }
   if (inWater(nx, nz)) {
     nx = c.x;
     nz = c.z;
     c.v *= -0.3;
   }
-  if (hitsTraffic(c, nx, nz, life.cars)) {
-    nx = c.x;
-    nz = c.z;
-    c.v = 0;
+  const struck=life.cars.find(t=>hitsTraffic(c,nx,nz,[t]));
+  if(struck) {
+    shoveTraffic(struck,dt);
+    c.v=Math.sign(c.v)*Math.min(2.2,Math.abs(c.v)*.68);
+    nx=c.x+Math.sin(c.h)*c.v*dt;
+    nz=c.z+Math.cos(c.h)*c.v*dt;
+    if(hitsTraffic(c,nx,nz,life.cars)){nx=c.x;nz=c.z;}
   }
   c.x = nx;
   c.z = nz;
@@ -4498,6 +4625,7 @@ function updateLife(dt, x, z) {
       const p = o.group.position;
       visitors.push({ x: p.x, z: p.z, y: p.y, h: o.group.rotation.y, v: o.v, walking: !o.m });
     }
+    for(const t of life.cars) if(t.pushTime>0 && t.pushSpeed>.1) movePushed(t,dt);
     life.update(dt, { x, z }, visitors, compact || quality === 'lite');
   }
   renderLife?.(life, dt, !!insideMall);
@@ -5513,7 +5641,7 @@ function frame(now) {
         iy = Number(heldDrive.has('gas')) - Number(heldDrive.has('reverse'));
       updateCar(dt, iy, ix, keys.Space || braking);
       if (!document.hidden) vehicleAudio.update({
-        speed: car.v, pedal: car.pedal, fuel: car.fuel, model: car.mesh.userData.model
+        speed: car.v, pedal: car.pedal, fuel: car.damage>=100?0:car.fuel, model: car.mesh.userData.model
       });
       tx = car.x;
       tz = car.z;
@@ -5623,6 +5751,7 @@ function frame(now) {
 
     traffic(tx, tz, now);
     updateLife(dt, tx, tz);
+    showDamage();
     var lt = now - lastScan;
     if (lt > 180) {
       lastScan = now;
@@ -5631,7 +5760,7 @@ function frame(now) {
     $('speed').style.display =
       mode === 'car' && (!cockpit || car.mesh.userData.two || innerWidth < 730) ? 'flex' : 'none';
     var a = $('act');
-    a.textContent = mode === 'car' ? 'Utar' : nearCar() ? 'Baith' : 'Car bulao';
+    a.textContent = mode === 'car' ? 'Utar' : nearbyTraffic() ? 'Switch · F' : nearCar() ? 'Baith' : 'Car bulao';
     $('timer').textContent = fmt(elapsed);
     sendT += dt;
     if (sendT > 0.1) {
@@ -5660,13 +5789,14 @@ Promise.all([
     if (m.demo) blocks.clear();
     if (!m.demo) {
       for (const p of [...m.labels, ...m.junctions]) {
+        if (/^milan chowk$/i.test(p[0]) && Math.hypot(p[1]-2232,p[2]+3610)<20) p[0]='Plaza Chowk Road';
         if (/^Nirmal( Mahto)? Chowk$/i.test(p[0])) p[0] = 'Jail More Chowk';
         if (/^radium road$/i.test(p[0])) p[0] = 'Radium Road';
         if (/^circular road$/i.test(p[0]) && p[1] < 2500) p[0] = 'Lalpur Road';
       }
       const plaza = ['Plaza Chowk', 2226.9, -2999.7];
       m.junctions.push(plaza);
-      m.labels.push([...plaza, null], ['Radium Road',1534,-4050,-1.5],
+      m.labels.push([...plaza, null], ['Plaza Chowk Road',2202,-3297,1.26], ['Radium Road',1534,-4050,-1.5],
         ['Lalpur Road',2570,-3440,0.6], ['Harmu Road',543,-3683,-1],
         ['Ratu Road',475,-3886,0.18], ['Kanke Road',638,-4300,-1.4]);
       for (let [i, use] of Object.entries(buildingUses)) if (m.buildings[i]) m.buildings[i].use = use;
