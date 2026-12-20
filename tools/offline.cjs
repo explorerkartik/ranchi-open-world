@@ -18,7 +18,7 @@ for (const kind of ['roads', 'buildings']) {
     .flatMap(part);
 }
 const assets = {};
-for (const file of fs.readdirSync(path.join(pub, 'blocks')).filter((n) => n.startsWith('v15-'))) {
+for (const file of fs.readdirSync(path.join(pub, 'blocks')).filter((n) => n.startsWith('v15-') || ['heights.bin','lighting.bin'].includes(n))) {
   assets['blocks/' + file] = read('blocks/' + file).toString('base64');
 }
 for (let i = 0; i < 4; i++)

@@ -135,6 +135,27 @@ async function drive(p) {
     await a.locator('#play').click();
     await tick(a, 4);
     assert.equal(await a.evaluate(() => new Set(__rw.pickups.map((k) => [k.x, k.z].join())).size), 10);
+    const nav = await a.evaluate(() => {
+      const { squares, nextSquare, junctionExits } = __rw;
+      let approaches = 0, forward = 0, compass = 0;
+      for (const q of squares) for (const arm of q.arms) {
+        const { dx, dz } = arm, x = q.x+55*dx, z = q.z+55*dz;
+        const r = nextSquare(x,z,dx,dz);
+        approaches++;
+        if (r) {
+          if (r.p === q || (r.p.x-x)*dx+(r.p.z-z)*dz <= 0) throw Error('Reverse route at '+q.name);
+          forward++;
+        }
+        if (!arm.destination) throw Error('Blank exit at '+q.name);
+        if (/^(North|South|East|West)(-east|-west)?$/.test(arm.destination)) compass++;
+      }
+      const lalpur = squares.find(q => q.name === 'Lalpur Chowk');
+      return [approaches,forward,compass,junctionExits(lalpur,1,0),junctionExits(lalpur,-1,0)];
+    });
+    assert.ok(nav[0] >= 150 && nav[1] > 0);
+    assert.ok(nav[3].includes('← Plaza Chowk Road'));
+    assert.ok(nav[3].includes('↑ Kokar') && !nav[4].includes('↑ Kokar'));
+    console.log('Approaches, forward routes, compass labels and Lalpur exits', nav);
     const street = await a.evaluate(() => {
       const { cars, walkers } = __rw.life;
       const before = [...cars, ...walkers].map(({ x, z }) => ({ x, z }));

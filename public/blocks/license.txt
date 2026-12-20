@@ -1,6 +1,22 @@
+Height estimates in heights.bin
+Google Open Buildings Temporal v1, 30 June 2023, CC BY 4.0
+https://sites.research.google/gr/open-buildings/temporal/
+https://creativecommons.org/licenses/by/4.0/
+https://storage.googleapis.com/open-buildings-temporal-data/v1/manifests/39_EPSG_32645_2023_06_30.json
+Modified for the game by sampling at interior footprint points in UTM zone 45N.
+Median of a 3 x 3 grid at three-pixel intervals, mean building presence over 0.5,
+filtered to 2.4–70 metres, rounded to half metres. These are not surveyed heights.
+The 4,459 little-endian uint32 offsets index the v15 cell order. Next come
+179,987 one-byte samples in v15 footprint order, then 2,940 in map building
+order. Zero means unavailable. Regenerate if footprint order changes.
+
+Lighting in lighting.bin
+Kloppenheim 02, Poly Haven, CC0, resampled to 256 x 128 RGBE.
+https://polyhaven.com/a/kloppenheim_02
+
 Microsoft Global ML Building Footprints, India 123133203, 2026-11-12
 https://github.com/microsoft/GlobalMLBuildingFootprints
-Projected, simplified and trimmed to clear Ranchi roads and mapped buildings. Heights are illustrative.
+Projected, simplified and trimmed to clear Ranchi roads and mapped buildings. Missing heights use illustrative fallbacks.
 Roads and mapped footprints © OpenStreetMap contributors, ODbL https://www.openstreetmap.org/copyright
 
 Community Data License Agreement – Permissive – Version 2.0

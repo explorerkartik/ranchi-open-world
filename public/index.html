@@ -90,6 +90,8 @@
   <form method="dialog"><button class="b" aria-label="Close controls">Close</button></form>
   <div class="eyebrow">RANCHI &nbsp; / &nbsp; CITY DRIVE</div>
   <h2>How to play</h2>
+  <button type="button" id="benchmark" class="b">Test FPS · 20 s</button>
+  <output id="fpsResult" aria-live="polite">Play normally during the test.</output>
   <p>Find all 10 litti chokha. Follow the orange arrow and distance. Walk or drive through a glowing marker to collect it.</p>
   <dl>
     <dt>Move</dt><dd>WASD or arrows · Shift runs · Space jumps</dd>
@@ -101,6 +103,10 @@
   </dl>
   <p class="muted">Tap the mini map for fast travel. The orange line points straight to the nearest litti. Green dots are other players.</p>
   <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>
+  <p class="muted">Height estimates sampled and rounded from
+  <a href="https://sites.research.google/gr/open-buildings/temporal/" target="_blank" rel="noopener">Google Open Buildings Temporal v1 (2023)</a> ·
+  <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>.
+  Character lighting adapted from Poly Haven, Kloppenheim 02 (CC0).</p>
 </dialog>
 <script src="three.min.js"></script>
 <script src="loader.js"></script>

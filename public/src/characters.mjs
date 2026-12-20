@@ -90,6 +90,14 @@ function complexion(material, index) {
     }
    `
         )
+        .replace('#include <roughnessmap_fragment>', `
+    #include <roughnessmap_fragment>
+    // A slightly glossier nose and forehead, with softer highlights on the cheeks.
+    vec3 faceMM = vec3(abs(bindPoint.x),eyeLine-bindPoint.y,bindPoint.z)*1000.;
+    float nose = (1.-smoothstep(7.,19.,faceMM.x))*(1.-smoothstep(14.,32.,abs(faceMM.y-16.)));
+    float brow = (1.-smoothstep(32.,62.,faceMM.x))*(1.-smoothstep(7.,28.,abs(faceMM.y+36.)));
+    roughnessFactor -= smoothstep(70.,105.,faceMM.z)*(.14*nose+.08*brow);
+        `)
         .replace(
           '#include <encodings_fragment>',
           `
@@ -102,7 +110,7 @@ function complexion(material, index) {
   };
 }
 
-export function createRig(root, index, parent, cabinFloor, remote = false) {
+export function createRig(root, index, parent, cabinFloor, remote = false, lightMap = null) {
   const fabric = [];
   let facial = [],
     bones = {},
@@ -121,7 +129,8 @@ export function createRig(root, index, parent, cabinFloor, remote = false) {
       m.clipShadows = true;
       m.metalness = 0;
       m.roughness = eyes ? 0.19 : skin ? 0.58 : hair ? 0.54 : 0.82;
-      m.envMapIntensity = 0;
+      if (lightMap) m.envMap = lightMap;
+      m.envMapIntensity = skin ? 0.21 : hair ? 0.3 : 0.12;
       if (m.map) m.map.anisotropy = 4;
       if (m.normalMap) m.normalScale.set(0.98, 0.98);
       if (skin) {
@@ -133,7 +142,7 @@ export function createRig(root, index, parent, cabinFloor, remote = false) {
       }
       if (eyes) {
         m.roughness = 0.18;
-        m.envMapIntensity = 0.22;
+        m.envMapIntensity = 0.65;
       }
       if (n.name.startsWith('eyebrows')) {
         m.color.setHex(0x372729);
@@ -166,7 +175,7 @@ export function createRig(root, index, parent, cabinFloor, remote = false) {
       if (hair) {
         if (!remote) cutHair(n.geometry, index);
         m.color.setHex([0x342729, 0x503028, 0x201d20, 0x804937][index]);
-        m.roughness = 0.51;
+        m.roughness = 0.42;
         m.onBeforeCompile = (shader) => {
           shader.fragmentShader = shader.fragmentShader.replace(
             '#include <encodings_fragment>',

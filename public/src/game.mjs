@@ -333,7 +333,35 @@ function embeddedFile(name) {
   delete window.ranchiAssets[name];
   return buf;
 }
+async function blockAsset(name, size) {
+  const file = 'blocks/' + name + '.bin';
+  const bytes = window.ranchiAssets ? embeddedFile(file) : new Uint8Array(await (await fetch(file)).arrayBuffer());
+  if (bytes.length !== size) throw Error('Unexpected asset size: ' + name);
+  return bytes;
+}
+// v15 cell offsets (uint32 LE) followed by half-metre samples, zero for unknown.
+let heights;
+const cellCount = 4459, footprintCount = 179987, osmCount = 2940;
+async function loadHeights() {
+  const bytes = await blockAsset('heights', cellCount * 4 + footprintCount + osmCount);
+  heights = bytes.subarray(cellCount * 4);
+  return new DataView(bytes.buffer, 0, cellCount * 4);
+}
+function applyHeights(m) {
+  if (!heights || m.buildings.length !== osmCount) return;
+  const byOutline = new Map();
+  for (const site of m.sites || []) if (site[5]) byOutline.set(site[5].join(','), site);
+  m.buildings.forEach((b, i) => {
+    const h = heights[footprintCount + i] / 2;
+    if (!h) return;
+    const site = byOutline.get(b[1].join(','));
+    if (site && (site[6] || site[3] === 'mall')) return;
+    b[0] = h;
+    if (site) site[6] = h;
+  });
+}
 async function loadBlocks() {
+  const offsets = loadHeights().catch(console.warn);
   const parts = await Promise.all(
     Array.from({ length: 17 }, async (_, i) => {
       const file = 'blocks/v15-' + String(i).padStart(2, '0');
@@ -350,13 +378,15 @@ async function loadBlocks() {
     p += b.length;
   }
   if (p !== bytes.length) throw Error('Incomplete footprints');
-  let v = new DataView(bytes.buffer);
+  let v = new DataView(bytes.buffer), index = await offsets;
   for (p = 0; p < v.byteLength; ) {
     let x = v.getInt8(p),
       z = v.getInt8(p + 1),
       n = v.getUint32(p + 2, true);
     p += 6;
-    blocks.set(ck(x, z), new DataView(bytes.buffer, p, n));
+    const cell = new DataView(bytes.buffer, p, n);
+    cell.first = index?.getUint32(blocks.size * 4, true);
+    blocks.set(ck(x, z), cell);
     p += n;
   }
 }
@@ -367,6 +397,7 @@ function buildingsAt(i, j) {
   if (!v) return base;
   if (decoded.has(k)) return decoded.get(k);
   const list = base.slice();
+  let sample = v.first;
   let p = 0;
   function delta() {
     let n = v.getInt8(p++);
@@ -394,13 +425,14 @@ function buildingsAt(i, j) {
       z0 = Math.min(z, z0);
       z1 = Math.max(z, z1);
     }
+    const height = heights?.[sample++] / 2;
     pts = contourFixes[k + ',' + start] || pts;
     if (squares.some((q) => Math.hypot(q.x - clamp(q.x, x0, x1), q.z - clamp(q.z, z0, z1)) < q.radius + 6))
       continue;
     let seed = Math.abs(Math.floor(x0 * 337 + z0 * 159)),
       area = (x1 - x0) * (z1 - z0);
     let levels = 1 + (seed % (area < 75 ? 2 : area < 240 ? 3 : 5));
-    let b = { pts, x0, x1, z0, z1, t: seed % 5, h: levels * 3.23 + 0.85, estimated: true };
+    let b = { pts, x0, x1, z0, z1, t: seed % 5, h: height || levels * 3.23 + 0.85, estimated: true };
     for (let a of bizCells.get(k) || []) {
       if (a.x < x0 || a.x > x1 || a.z < z0 || a.z > z1 || !inPoly(pts, a.x, a.z)) continue;
       b.brand = a.name;
@@ -1948,7 +1980,7 @@ const cabinFloor = new THREE.Plane(new THREE.Vector3(0, 1, 0), 5);
 const templates = [];
 function poseRig(g, index) {
   templates[index] = copyRig(g.scene);
-  const actor = (actors[index] = createRig(g.scene, index, P.mesh, cabinFloor));
+  const actor = (actors[index] = createRig(g.scene, index, P.mesh, cabinFloor, false, portraitLight));
   actor.dress(outfit);
   actor.wrap.visible = index === current;
   if (actors[current]) P.mesh.userData.body.visible = false;
@@ -2048,7 +2080,19 @@ if (flat) {
   $('portrait').hidden = true;
 }
 // Keep character changes available while decoding additional rigs sequentially on phones.
-const firstActor = flat ? Promise.resolve() : loadActor(0);
+let portraitLight;
+async function lightActors() {
+  // Prefilter once for the four local rigs and nearby multiplayer characters.
+  const data = await blockAsset('lighting', 256 * 128 * 4);
+  const tex = new THREE.DataTexture(data, 256, 128);
+  tex.encoding = THREE.RGBEEncoding;
+  tex.mapping = THREE.EquirectangularReflectionMapping;
+  tex.flipY = tex.needsUpdate = true;
+  const generator = new THREE.PMREMGenerator(renderer);
+  try { portraitLight = generator.fromEquirectangular(tex).texture; }
+  finally { generator.dispose(); tex.dispose(); }
+}
+const firstActor = flat ? Promise.resolve() : lightActors().catch(console.warn).then(() => loadActor(0));
 const allActors = firstActor.then(async () => {
   if (flat) return;
   if (!compact) return Promise.all([1, 2, 3].map(loadActor));
@@ -2920,6 +2964,10 @@ function roadGuides(m) {
       b.width = Math.max(b.width, s.width);
       s.A = a;
       s.B = b;
+      if (s.streetName) {
+        a.street ||= s.streetName;
+        b.street ||= s.streetName;
+      }
       edges.push(s);
     }
   // Join detached ends to the centre line of the adjoining paved section.
@@ -3103,7 +3151,7 @@ function roadGuides(m) {
     return spec.map(([id,arrow,label])=>{
       const [name,x,z]=markers[id];
       let d=Math.min(...[b.s.A,b.s.B].map(n=>(n.guide?.[id]??Infinity)+Math.hypot(b.x-n.x,b.z-n.z)));
-      return {name:label||name,arrow,d:isFinite(d)?d:Math.hypot(x-b.x,z-b.z),air:!isFinite(d)};
+      return {x,z,name:label||name,arrow,d:isFinite(d)?d:Math.hypot(x-b.x,z-b.z),air:!isFinite(d)};
     }).filter(r=>r.d>18);
   }
   const west=[['H','←'],['R','↑'],['K','→']];
@@ -3208,6 +3256,10 @@ function roadGuides(m) {
   }
 
 }
+function inFront(p, x, z, fx, fz, threshold = 0.12) {
+  const dx = p.x - x, dz = p.z - z;
+  return dx * fx + dz * fz > threshold * Math.hypot(dx, dz);
+}
 function nextSquare(x, z, fx, fz, segment) {
   if (!squares.length) return null;
   let best = null,
@@ -3227,30 +3279,74 @@ function nextSquare(x, z, fx, fz, segment) {
     let { a, b } = best;
     for (let r of b.routes) {
       let dist = r.d + Math.hypot(b.x - x, b.z - z);
-      if (r.via === a || dist < 35 || Math.hypot(r.p.x - x, r.p.z - z) < 35) continue;
+      if (!inFront(r.p,x,z,fx,fz) || r.via === a || dist < 35 || Math.hypot(r.p.x - x, r.p.z - z) < 35) continue;
       return { name: r.p.name, d: dist, air: false, p: r.p };
     }
-    for (let r of a.routes) {
-      let dist = r.d + Math.hypot(a.x - x, a.z - z);
-      if (r.via === b || dist < 35 || Math.hypot(r.p.x - x, r.p.z - z) < 35) continue;
-      return { name: r.p.name, d: dist, air: false, turn: true, p: r.p };
+  }
+  // No connected forward destination. Never recommend turning back or
+  // invent a connection across a block using straight-line distance.
+  return null;
+}
+// Follow the same connected carriageway through short, unnamed intersection links.
+// Stop at sharp turns and disconnected points.
+function exitStreet(x, z, dx, dz) {
+  let node, first;
+  const origin = {x,z,dx,dz};
+  for (let step = 0; step < 14; step++) {
+    let best, score = -Infinity;
+    for (const s of nearby(x,z)) {
+      if (!s.A || s.round || (node && s.A !== node && s.B !== node)) continue;
+      const gap = distanceTo(s,x,z);
+      if (gap > 6) continue;
+      const u = s.x2-s.x1, v = s.z2-s.z1, len = Math.hypot(u,v);
+      if (!len) continue;
+      const dot = (dx*u + dz*v)/len, end = dot > 0 ? s.B : s.A;
+      if (end === node || Math.abs(dot) < .82 || (end.x-x)*dx+(end.z-z)*dz <= 0) continue;
+      const rank = Math.abs(dot) - .08 * gap;
+      if (rank > score) {
+        score = rank;
+        best = { end, name:s.streetName, dx:Math.sign(dot)*u/len, dz:Math.sign(dot)*v/len };
+      }
+    }
+    if (!best) break;
+    if (best.name) return best.name;
+    node = best.end;
+    first ||= node;
+    x = node.x; z = node.z; dx = best.dx; dz = best.dz;
+  }
+  if (!first) return;
+  // For unnamed links, look for a reachable named road in the same direction.
+  const queue = [{n:first, d:0}], visited = new Set([first]);
+  let nearest = 700, name;
+  for (let i=0; i<queue.length && i<300; i++) {
+    const {n,d} = queue[i];
+    if (d >= nearest) continue;
+    if (n.street && inFront(n,origin.x,origin.z,origin.dx,origin.dz,.7)) {
+      nearest = d;
+      name = n.street;
+      continue;
+    }
+    for (const [b,len] of n.adj) {
+      if (visited.has(b) || !inFront(b,origin.x,origin.z,origin.dx,origin.dz,.45)) continue;
+      visited.add(b);
+      queue.push({n:b,d:d+len});
     }
   }
-  let nearest = null,
-    rank = Infinity;
-  for (let p of squares) {
-    let dx = p.x - x,
-      dz = p.z - z,
-      d = Math.hypot(dx, dz),
-      q = (dx * fx + dz * fz) / d;
-    if (d < 35) continue;
-    let r = d;
-    if (r < rank) {
-      rank = r;
-      nearest = { name: p.name, d, air: true, p };
-    }
+  if (name) return 'To ' + name;
+}
+function junctionExits(q, fx, fz) {
+  const exits = new Map();
+  for (const a of q.exits) {
+    const forward = a.dx * fx + a.dz * fz;
+    if (forward < -0.55 || !a.destination) continue;
+    const left = a.dx * fz - a.dz * fx;
+    const turn = Math.atan2(-left,forward);
+    const slot = clamp(Math.round(turn/(PI/4)),-2,2);
+    const score = -Math.abs(turn-slot*PI/4);
+    if (!exits.has(slot) || score > exits.get(slot).score)
+      exits.set(slot, { score, name: a.destination });
   }
-  return nearest;
+  return [-2,-1,0,1,2].filter(i => exits.has(i)).map(i => ['←','↖','↑','↗','→'][i+2] + ' ' + exits.get(i).name);
 }
 function km(r) {
   return (r.d / 1000).toFixed(r.d < 1000 ? 2 : 1) + ' km';
@@ -3318,9 +3414,31 @@ function installSignals(q) {
     }
   }
   q.arms = arms;
+  for (const a of arms) {
+    const x = q.x + 27*a.dx, z = q.z + 27*a.dz;
+    const street = exitStreet(x,z,a.hx,a.hz) || nearestRoad(x,z,5)?.streetName;
+    const next = nextSquare(x,z,a.hx,a.hz);
+    const bearing = Math.atan2(a.dx,-a.dz)*180/PI;
+    const compass = ['North','North-east','East','South-east','South','South-west','West','North-west'];
+    const sector = (Math.round(bearing/45)+8)%8;
+    const target = next && next.p !== q && inFront(next.p,q.x,q.z,a.dx,a.dz,0.8) ? next.name : null;
+    a.destination = target || street || compass[sector];
+    if (q.name === 'Karamtoli Chowk') {
+      if (sector === 2) a.destination = 'Bariatu Road';
+      if (sector === 5) a.destination = 'Karamtoli';
+    }
+    if (q.name === 'Lalpur Chowk' && sector === 2) a.destination = 'Kokar';
+  }
+  // A clear signal mast site is not available on every exit.
+  q.exits = arms.slice();
+  if (q.name === 'Kutchery Chowk') {
+    q.exits.push({dx:-1,dz:0,destination:'Ratu Road'});
+    const east = arms.find(a => a.dx > .9);
+    if (east) east.destination = 'Jail More · Lalpur';
+  }
   // All approaches retain independent signal phases. The named chowk board is
   // now mounted directly above each horizontal signal, on the same mast.
-  const boardTexture = flat || !arms.length ? null : canvasTex(512, 160, (c) => {
+  const boardTexture = (label) => canvasTex(512, 160, (c) => {
     c.fillStyle = '#075644';
     c.fillRect(0, 0, 512, 160);
     c.strokeStyle = '#f3ffed';
@@ -3329,7 +3447,7 @@ function installSignals(q) {
     c.textAlign = 'center';
     c.fillStyle = '#ffe498';
     c.font = 'bold 25px sans-serif';
-    c.fillText('RANCHI  /  JUNCTION', 256, 46, 460);
+    c.fillText(label || 'RANCHI  /  JUNCTION', 256, 46, 470);
     c.fillStyle = '#fff';
     c.font = 'bold 54px sans-serif';
     c.fillText(q.name, 256, 111, 470);
@@ -3337,13 +3455,24 @@ function installSignals(q) {
   function attachChowkBoard(a, g) {
     a.board = new THREE.Group();
     a.board.position.set(signalPositions(a.side).center, signalLayout.boardY, 0);
+    a.board.userData.labels = [a.destination, junctionExits(q,-a.dx,-a.dz).join('   ')];
     for (let side of [-1, 1]) {
       let face = new THREE.Mesh(new THREE.PlaneGeometry(signalLayout.boardWidth - 0.06, signalLayout.boardHeight - 0.06),
-        new THREE.MeshBasicMaterial({ map: boardTexture }));
+        new THREE.MeshBasicMaterial());
       face.position.z = side * 0.105;
       face.rotation.y = side < 0 ? PI : 0;
       a.board.add(face);
     }
+    // Keep canvases only for visible junctions on memory-constrained phones.
+    a.board.showLabels = (visible) => {
+      a.board.children.forEach((face, i) => {
+        const m = face.material;
+        if (visible === !!m.map) return;
+        m.map?.dispose();
+        m.map = visible ? boardTexture(a.board.userData.labels[i]) : null;
+        m.needsUpdate = true;
+      });
+    };
     g.add(a.board);
   }
   for (let a of arms) {
@@ -3453,7 +3582,10 @@ function traffic(x, z, now) {
   for (let q of squares) {
     let d = Math.hypot(x - q.x, z - q.z);
     for (let a of q.arms) {
-      if (a.g) a.g.visible = d < 200;
+      if (a.g && a.g.visible !== (d < 200)) {
+        a.g.visible = d < 200;
+        a.board.showLabels(a.g.visible);
+      }
       if (d >= 200) continue;
       let state = phase(q, a.axis, now / 1000);
       if (a.state !== state && a.g)
@@ -3559,18 +3691,18 @@ function showBoards(x, z) {
       }
       let t = index ? -side : side,
         r = nextSquare(b.x, b.z, t * dx, t * dz, s.A ? s : null);
-      const items=[...(t>0?b.forward||[]:b.reverse||[])].slice(0,3);
+      const items=[...(t>0?b.forward||[]:b.reverse||[])].filter(p => inFront(p,b.x,b.z,t*dx,t*dz,p.arrow==='↑'?0:-0.65)).slice(0,3);
       if(!items.length){
         const along = t * (dx*(s.x2-s.x1)+dz*(s.z2-s.z1)) > 0;
         const ahead=along?s.B:s.A,behind=along?s.A:s.B;
         for(const q of ahead.routes){
-          if(q.via===behind||Math.hypot(q.p.x-b.x,q.p.z-b.z)<35)continue;
+          if(!inFront(q.p,b.x,b.z,t*dx,t*dz)||q.via===behind||Math.hypot(q.p.x-b.x,q.p.z-b.z)<35)continue;
           items.push({name:q.p.name,d:q.d+Math.hypot(ahead.x-b.x,ahead.z-b.z),arrow:'↑'});
           if(items.length===(b.single?1:3))break;
         }
-        if(!items.length)items.push({...r,arrow:r.turn?'↶':r.air?'•':'↑'});
+        if(!items.length && r)items.push({...r,arrow:'↑'});
       }
-      const c=tex.image.getContext('2d'),header=s.streetName?52:0,h=(260-header)/items.length;
+      const c=tex.image.getContext('2d'),header=items.length && s.streetName?52:0,h=(260-header)/Math.max(1,items.length);
       c.save();
       c.fillStyle='#075342';c.fillRect(0,0,768,288);
       c.strokeStyle='#fff';c.lineWidth=5;c.strokeRect(8,8,752,272);
@@ -3582,6 +3714,10 @@ function showBoards(x, z) {
         c.font='bold 39px sans-serif';
         c.fillStyle='#fff';
         c.fillText(s.streetName,384,38,716);
+      }
+      if (!items.length) {
+        c.textAlign='center'; c.fillStyle='#fff'; c.font='bold 64px sans-serif';
+        c.fillText(s.streetName || 'Ranchi',384,162,700);
       }
       items.forEach((q,i)=>{
         const y=14+header+i*h;
@@ -4556,7 +4692,7 @@ function updateOthers(dt) {
         o.actor,
         host,
         new THREE.Plane(new THREE.Vector3(0, 1, 0), 5),
-        true
+        true, portraitLight
       );
       o.rig.dress(o.outfit);
     }
@@ -5241,6 +5377,7 @@ function updateLoc(x, z) {
   $('visit').hidden = !gate;
   if (gate) $('visit').textContent = insideMall ? 'Exit · I' : 'Enter ' + gate.s.name + ' · I';
   if (insideMall) {
+    $('loc').classList.remove('junction');
     $('zone').textContent = 'Ranchi · Mall';
     locEl.textContent = gate.s.name;
     $('nearbyPlace').textContent = 'Shopping arcade';
@@ -5248,9 +5385,12 @@ function updateLoc(x, z) {
   }
   showBoards(x, z);
   let h = mode === 'car' ? car.h : yaw + PI;
-  let next = nextSquare(x, z, Math.sin(h), Math.cos(h));
+  const fx = Math.sin(h), fz = Math.cos(h);
+  const here = squares.find(q => Math.hypot(q.x-x,q.z-z) <= 35);
+  $('loc').classList.toggle('junction', !!here);
+  let next = nextSquare(x, z, fx, fz);
   $('nextChowk').textContent = next
-    ? (next.air ? 'Direct' : next.turn ? 'U-turn' : 'Next') + ' · ' + next.name + ' · ' + km(next)
+    ? 'Next' + ' · ' + next.name + ' · ' + km(next)
     : '';
 
   // Only mapped names, independently selected for each side of travel.
@@ -5261,7 +5401,7 @@ function updateLoc(x, z) {
       let dx = X - x,
         dz = Z - z,
         d = Math.hypot(dx, dz);
-      if (d < 3 || d > 100) continue;
+      if (d < 3 || d > 100 || dx*fx + dz*fz < -3) continue;
       let lateral = -dx * Math.cos(h) + dz * Math.sin(h);
       if (Math.abs(lateral) < 3) continue;
       let k = lateral < 0 ? 0 : 1;
@@ -5284,7 +5424,7 @@ function updateLoc(x, z) {
     }
   }
   for (let p of places) {
-    if (p.kind === 'ring') continue;
+    if (p.kind === 'ring' || (p.kind === 'chowk' && !inFront(p,x,z,fx,fz))) continue;
     let d = Math.hypot(p.x - x, p.z - z);
     if (d < bd) {
       bd = d;
@@ -5306,6 +5446,13 @@ function updateLoc(x, z) {
   if (nearby(x, z).some((r) => r.ring && distanceTo(r, x, z) < 10)) zone = 'Ring Road';
   if (road?.streetName && road.d < road.width / 2 + 3) zone = road.streetName;
   $('zone').textContent = zone === 'Ranchi' ? 'Ranchi · Jharkhand' : zone + ' · Ranchi';
+  if (here) {
+    locEl.textContent = here.name;
+    $('nearbyPlace').textContent = '';
+    const exits = junctionExits(here,fx,fz);
+    if (exits.length) $('nextChowk').textContent = exits.join('\n');
+    return;
+  }
   locEl.textContent =
     bd < 110
       ? best.name
@@ -5518,7 +5665,39 @@ function followCamera(tx, tz, baseY, dt) {
   }
 }
 let previewAt = -Infinity;
+let benchmarkRun;
+$('benchmark').onclick = () => {
+  if (!started) { $('fpsResult').value = 'Start the game first.'; return; }
+  benchmarkRun = { frames: [], ms: 0, last: null };
+  $('controls').close();
+  $('fpsResult').value = 'Testing during active play…';
+  toast('FPS test · Play for 20 seconds');
+};
+document.addEventListener('visibilitychange', () => {
+  if (benchmarkRun) benchmarkRun.last = null;
+});
+function measureFrames(now) {
+  const run = benchmarkRun;
+  if (!run) return;
+  if (document.hidden || $('controls').open || !$('bigmap').hidden || !$('places').hidden || !$('win').hidden) {
+    run.last = null;
+    return;
+  }
+  if (run.last !== null && now > run.last) {
+    run.frames.push(now - run.last);
+    run.ms += now - run.last;
+  }
+  run.last = now;
+  if (run.ms < 20000) return;
+  const frames = run.frames.sort((a,b) => a-b);
+  const result = Math.round(1000 * frames.length / run.ms) + ' FPS · p95 ' +
+    Math.round(frames[Math.ceil(frames.length * .95) - 1]) + ' ms · ' + (flat ? '2D' : quality);
+  $('fpsResult').value = result;
+  toast(result);
+  benchmarkRun = null;
+}
 function frame(now) {
+  measureFrames(now);
   tuneResolution(now);
   var dt = Math.min(0.05, (now - last) / 1000);
   last = now;
@@ -5802,7 +5981,9 @@ Promise.all([
   .then(function ([m]) {
     if (m.demo) blocks.clear();
     if (!m.demo) {
+      applyHeights(m);
       for (const p of [...m.labels, ...m.junctions]) {
+        if (/^karmtoli chock$/i.test(p[0])) p[0] = 'Karamtoli Chowk';
         if (/^milan chowk$/i.test(p[0]) && Math.hypot(p[1]-2232,p[2]+3610)<20) p[0]='Plaza Chowk Road';
         if (/^Nirmal( Mahto)? Chowk$/i.test(p[0])) p[0] = 'Jail More Chowk';
         if (/^radium road$/i.test(p[0])) {
@@ -5893,7 +6074,7 @@ Promise.all([
       },
       pickups,
       life,
-      squares,
+      squares, nextSquare, junctionExits,
       boardBins,
       sites,
       deck,

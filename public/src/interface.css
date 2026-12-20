@@ -913,3 +913,14 @@ input:focus-visible {
   #map { width: 70px; height: 70px; }
   #toast { top: 85px; }
 }
+
+#loc.junction { max-width: min(40vw, 260px); }
+#loc.junction #sideLeft, #loc.junction #sideRight { display: none; }
+#loc.junction #nextChowk:not(:empty) {
+  display: block;
+  white-space: pre-line;
+  color: #ffdf91;
+  line-height: 1.4;
+  font-weight: 600;
+}
+#fpsResult { display: block; margin: 6px 0; color: var(--mint); }
