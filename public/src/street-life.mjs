@@ -159,6 +159,12 @@ function plan(car, network, random) {
 
 export function driveNPC(car, dt, obstacles, network, random = Math.random) {
   if (!(dt > 0)) return;
+  if (car.pushTime > 0) {
+    car.pushTime -= dt;
+    car.brake = true;
+    car.v = 0;
+    return;
+  }
   if (network && car.remaining < 35) plan(car, network, random);
   if (!car.path.length) {
     car.v = 0;
