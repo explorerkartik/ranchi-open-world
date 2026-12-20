@@ -539,7 +539,11 @@ function prepare(m) {
       let p = r[2];
       for (let a of [p.slice(0, 2), p.slice(-2)]) ends.set(a.join(), 1 + (ends.get(a.join()) || 0));
     }
-  const wayNames = m.demo ? {} : roadNames;
+  const wayNames = m.demo ? {} : { ...roadNames,
+    63: 'Radium Road', 18111: 'Radium Road', 18112: 'Radium Road',
+    78: 'Lalpur Road', 19326: 'Lalpur Road',
+    284: 'Kanke Road', 23: 'Kanke Road', 17976: 'Kanke Road'
+  };
   m.roads.forEach(function (r, ri) {
     var cls = r[0],
       ring = r[1],
@@ -592,7 +596,7 @@ function prepare(m) {
         }
         if (len < 0.01) continue;
         let segment = {
-          streetName: wayNames[ri],
+          way: ri, streetName: wayNames[ri],
           x1: sx,
           z1: sz,
           x2: ex,
@@ -2790,7 +2794,35 @@ function buildSite(s, memorial = false) {
         box(1.58, 3.22, 0.18, 0x122634, k * 0.85, 1.61, depth + 0.18);
         box(0.05, 1, 0.12, brass, k * 0.16, 1.6, depth + 0.32);
       }
-      sign(s.name.toUpperCase(), 9, 1.23, 0, 4.31, depth + 0.46, '#123441');
+      const title=s.name.toUpperCase(), span=Math.max(10,Math.min(17,facade));
+      box(span+0.2,1.88,0.38,ink,0,4.81,depth+1.24);
+      sign(title, span, 1.78, 0, 4.81, depth+1.45, '#06394c');
+      box(span,0.09,0.12,brass,0,3.88,depth+1.46);
+      for(const side of [-1,1]){
+        sign(title,7,1.38,side*(span/2),6.6,depth-2.2,'#06394c');
+        g.children[g.children.length-1].rotation.y=side*Math.PI/2;
+      }
+      // Anchor the street-facing fascia outside the surveyed building shell.
+      let bestWall=null;
+      const outline=s.outline || [];
+      for(let j=0;j<outline.length;j+=2){
+        const k=(j+2)%outline.length,dx=outline[k]-outline[j],dz=outline[k+1]-outline[j+1],len=Math.hypot(dx,dz);
+        if(len<6)continue;
+        const x=outline[j]+dx/2,z=outline[j+1]+dz/2;
+        let nx=-dz/len,nz=dx/len;
+        if(nx*(x-s.x)+nz*(z-s.z)<0){nx=-nx;nz=-nz}
+        const facing=s.osm===297198863?nz-0.4*nx:s.osm===1370049529?-nz:nx*s.nx+nz*s.nz;
+        if(!bestWall||facing>bestWall.facing)bestWall={x,z,nx,nz,len,facing};
+      }
+      if(bestWall){
+        const {x,z,nx,nz,len}=bestWall;
+        const w=Math.min(22,len*.84),h=Math.min(3.3,w/5.2);
+        const fascia=plaque(title,w,h,'#073747');
+        fascia.position.set(x+nx*1.1,Math.max(4.7,Math.min(9,H-1.9)),z+nz*1.1);
+        fascia.rotation.y=Math.atan2(nx,nz);
+        fascia.material.side=THREE.FrontSide;
+        scene.add(fascia);landmarks.push(fascia);
+      }
       let w = Math.min(16, Math.max(6, s.name.length * 0.85));
       for (let side of [-1, 1]) box(0.15, 2.2, 0.17, ink, side * w * 0.39, H + 1, 0);
       box(w + 0.16, 1.98, 0.26, ink, 0, H + 1.5, 0);
@@ -3034,6 +3066,79 @@ function roadGuides(m) {
     n.routes.push({ p, d, via });
     for (let [b, len] of n.adj) if (b !== via && b.routes.length < 5) put({ n: b, p, d: d + len, via: n });
   }
+  // Distances to district markers use the same connected streets as the HUD.
+  const markers = {H:['Harmu Road',-675,-1562],R:['Ratu Road',-710,-4150],
+    K:['Kanke Road',300,-5620],M:['Morabadi',1863,-5172],L:['Lalpur Road',2933,-3102],
+    S:['Shaheed Chowk',1401,-2964],J:['Jail More Chowk',1923,-3753],P:['Plaza Chowk',2227,-3000],
+    A:['Albert Ekka Chowk',1576,-2870],C:['Kutchery Chowk',1595,-3846],N:['Nucleus Mall',2232,-3610]};
+  for(const [id,[,x,z]] of Object.entries(markers)){
+    let start, best=Infinity;
+    for(const n of points.values()){
+      const d=(n.x-x)**2+(n.z-z)**2;
+      if(n.width>=8 && d<best){best=d;start=n}
+    }
+    if(!start)continue;
+    put({n:start,d:0});
+    while(heap.length){
+      const {n,d}=pop();
+      if(d>3850||n.guide?.[id]!=null) continue;
+      (n.guide??={})[id]=d;
+      for(const [b,l] of n.adj) if(b.guide?.[id]==null)put({n:b,d:d+l});
+    }
+  }
+  function rows(b,spec){
+    return spec.map(([id,arrow,label])=>{
+      const [name,x,z]=markers[id];
+      let d=Math.min(...[b.s.A,b.s.B].map(n=>(n.guide?.[id]??Infinity)+Math.hypot(b.x-n.x,b.z-n.z)));
+      return {name:label||name,arrow,d:isFinite(d)?d:Math.hypot(x-b.x,z-b.z),air:!isFinite(d)};
+    }).filter(r=>r.d>18);
+  }
+  const west=[['H','←'],['R','↑'],['K','→']];
+  const katch=[['M','←','Morabadi via Radium Road'],['L','↑'],['S','→']];
+  function storeBoard(b){
+    const k=ck(Math.floor(b.x/100),Math.floor(b.z/100));
+    if(!boardBins.has(k))boardBins.set(k,[]);
+    boardBins.get(k).push(b);
+  }
+  // Each approach has its own forward face. The opposite face serves returning traffic.
+  function fixedBoard(id,x,z,dir,spec){
+    let options=edges.filter(s=>s.way===id).sort((a,b)=>distanceTo(a,x,z)-distanceTo(b,x,z));
+    for(const s of options){
+      const len=Math.hypot(s.x2-s.x1,s.z2-s.z1),dx=dir*(s.x2-s.x1)/len,dz=dir*(s.z2-s.z1)/len;
+      if(len<2)continue;
+      let p=findRoadsidePosition({x:(s.x1+s.x2)/2,z:(s.z1+s.z2)/2,dx,dz,width:s.width,
+        shifts:[0,0.35*len,-0.35*len]},q=>roadsideClear(q,spec.length>1?7:5.1));
+      if(!p)continue;
+      const b={...p,s,len,featured:true,single:spec.length===1};
+      b.forward=rows(b,spec);
+      b.reverse=(corridor(b,-1)||[]).slice(0,b.single?1:3);
+      storeBoard(b);return;
+    }
+  }
+  fixedBoard(19537,944,-3802,1,west);
+  fixedBoard(71,620,-3780,-1,[west[0]]);
+  fixedBoard(4261,610,-3858,-1,[west[1]]);
+  fixedBoard(284,787,-3850,1,[west[2]]);
+  fixedBoard(68,1510,-3850,1,katch);
+  fixedBoard(63,1533,-3990,1,[['M','↑','Radium Road · Morabadi']]);
+  fixedBoard(78,1700,-3830,1,[['J','↑'],['N','↑'],['L','↑']]);
+  fixedBoard(61,2210,-3140,1,[['L','←','Lalpur'],['P','↑'],['A','→']]);
+  function corridor(b,t){
+    const w=b.s.way;
+    const dir=t*b.dx;
+    if([71,18025].includes(w)&&b.z< -2000)return rows(b,t*b.dz<0?[["R","←"],["K","↑"],["C","→"]]:[["H","↑"]]);
+    if([4261,4257].includes(w)&&b.x> -710)return rows(b,dir>0?[["K","←"],["C","↑"],["H","→"]]:[["R","↑"]]);
+    if([284,17976,23].includes(w)&&b.z> -5500)return rows(b,t*b.dz<0?[["K","↑"]]:[["C","←"],["H","↑"],["R","→"]]);
+    if([68,19490,19491,19492,19536,19537,19538].includes(w))return rows(b,dir<0?west:katch);
+    if([78,19326].includes(w))return rows(b,dir>0?
+      [...(b.x<1923?[['J','↑']]:[]),...(b.x<2232?[['N','↑'],['P','→']]:[]),['L','↑']]:
+      [...(b.x>2232?[['N','↑'],['P','←']]:[]),...(b.x>1923?[['J','↑']]:[]),['C','↑']]);
+    if(w===63&&t*b.dz<0)return rows(b,[['M','↑','Radium Road · Morabadi']]);
+    if(w===79)return rows(b,dir>0?[...(b.x<2227?[['P','↑'],['N','←']]:[]),['L','↑','Lalpur']]:
+      [...(b.x>2227?[['P','↑'],['N','→']]:[]),['A','↑']]);
+    if(w===61&&b.z<-3000)return rows(b,t*b.dz>0?[['L','←','Lalpur'],['P','↑'],['A','→']]:[['N','↑'],['C','←'],['L','→']]);
+    return null;
+  }
   // Limit sign density independently of the number of vertices along a road.
   edges.sort((s, t) => t.width - s.width);
   for (let s of edges) {
@@ -3057,9 +3162,10 @@ function roadGuides(m) {
     const placement = findRoadsidePosition({ x, z, dx, dz, width: s.width, shifts: [0, step, -step] },
       (p) => roadsideClear(p));
     if (!placement) continue; // crowded stretches are served by the next safe roadside board
-    let key = ck(Math.floor(placement.x / 100), Math.floor(placement.z / 100));
-    if (!boardBins.has(key)) boardBins.set(key, []);
-    boardBins.get(key).push({ ...placement, s, len });
+    const board = { ...placement, s, len };
+    board.forward = corridor(board, 1);
+    board.reverse = corridor(board, -1);
+    storeBoard(board);
   }
   // Keep route signs. Add separate, outward-facing advertising frames in
   // open verges only, checking both ends and the full span against facades.
@@ -3146,7 +3252,7 @@ function roadBoard() {
   bar(5, 0.16, 0.16, 2.4, 6.25, 0, 0x788692);
   bar(4.85, 1.52, 0.14, 2.45, 5.47, 0, 0x182b37);
   let faces = [1, -1].map((side) => {
-    let tex = canvasTex(512, 160, () => {}),
+    let tex = canvasTex(768, 288, () => {}),
       plane = new THREE.Mesh(new THREE.PlaneGeometry(4.81, 1.49), new THREE.MeshBasicMaterial({ map: tex }));
     plane.position.set(2.45, 5.47, side * 0.079);
     plane.rotation.y = side > 0 ? 0 : PI;
@@ -3398,6 +3504,11 @@ function showBoards(x, z) {
     if (item.b === b) continue;
     item.b = b;
     let { dx, dz, side, s } = b;
+    g.scale.set(b.ad?1:b.single?0.87:b.featured?1.39:1.03,1,1);
+    for(const child of g.children.slice(3)){
+      child.scale.y=b.ad?1:b.single?0.82:b.featured?1.62:1.35;
+      child.position.y=6.23-0.75*child.scale.y;
+    }
     g.position.set(b.px, 0, b.pz);
     g.rotation.y = Math.atan2(-side * dx, -side * dz);
     faces.forEach((tex, index) => {
@@ -3410,6 +3521,7 @@ function showBoards(x, z) {
         ];
         const [bg,accent,first,last,tag] = campaigns[Math.abs(Math.round(b.x+b.z))%3];
         c.save();
+        c.scale(768/512,288/160);
         c.fillStyle = bg;
         c.fillRect(0,0,512,160);
         c.strokeStyle = accent;
@@ -3433,28 +3545,33 @@ function showBoards(x, z) {
       }
       let t = index ? -side : side,
         r = nextSquare(b.x, b.z, t * dx, t * dz, s.A ? s : null);
-      if (!r) return;
-      let c = tex.image.getContext('2d');
-      c.fillStyle = '#075644';
-      c.fillRect(0, 0, 512, 160);
-      c.strokeStyle = '#f3ffed';
-      c.lineWidth = 4;
-      c.strokeRect(6, 6, 500, 148);
-      c.fillStyle = '#ffe498';
-      c.font = 'bold 23px sans-serif';
-      c.fillText(
-        r.air ? 'NEAREST  /  STRAIGHT LINE' : r.turn ? 'U-TURN  /  JUNCTION' : 'NEXT JUNCTION',
-        24,
-        40,
-        360
-      );
-      c.fillStyle = 'white';
-      c.font = 'bold 51px sans-serif';
-      c.fillText(r.name, 22, 96, 464);
-      c.font = 'bold 37px sans-serif';
-      c.fillText(km(r), 23, 137);
-      c.font = 'bold 22px sans-serif';
-      c.fillText('RANCHI', 380, 136);
+      const items=[...(t>0?b.forward||[]:b.reverse||[])].slice(0,3);
+      if(!items.length){
+        const along = t * (dx*(s.x2-s.x1)+dz*(s.z2-s.z1)) > 0;
+        const ahead=along?s.B:s.A,behind=along?s.A:s.B;
+        for(const q of ahead.routes){
+          if(q.via===behind||Math.hypot(q.p.x-b.x,q.p.z-b.z)<35)continue;
+          items.push({name:q.p.name,d:q.d+Math.hypot(ahead.x-b.x,ahead.z-b.z),arrow:'↑'});
+          if(items.length===(b.single?1:3))break;
+        }
+        if(!items.length)items.push({...r,arrow:r.turn?'↶':r.air?'•':'↑'});
+      }
+      const c=tex.image.getContext('2d'),h=260/items.length;
+      c.save();
+      c.fillStyle='#075342';c.fillRect(0,0,768,288);
+      c.strokeStyle='#fff';c.lineWidth=5;c.strokeRect(8,8,752,272);
+      items.forEach((q,i)=>{
+        const y=14+i*h;
+        if(i){c.fillStyle='#8fcec1';c.fillRect(23,y,722,2)}
+        c.textBaseline='middle';c.textAlign='center';c.fillStyle='#ffdf77';
+        c.font='bold '+Math.min(100,h*.87)+'px sans-serif';
+        c.fillText(q.arrow,55,y+h/2,68);
+        c.textAlign='left';c.fillStyle='#fff';c.font='bold '+Math.min(92,h*.59)+'px sans-serif';
+        c.fillText(q.name,103,y+h/2,456);
+        c.textAlign='right';c.font='bold '+Math.min(68,h*.49)+'px sans-serif';
+        c.fillText((q.air?'~':'')+km(q),739,y+h/2,163);
+      });
+      c.restore();
       tex.needsUpdate = true;
     });
   }
@@ -5542,6 +5659,16 @@ Promise.all([
   .then(function ([m]) {
     if (m.demo) blocks.clear();
     if (!m.demo) {
+      for (const p of [...m.labels, ...m.junctions]) {
+        if (/^Nirmal( Mahto)? Chowk$/i.test(p[0])) p[0] = 'Jail More Chowk';
+        if (/^radium road$/i.test(p[0])) p[0] = 'Radium Road';
+        if (/^circular road$/i.test(p[0]) && p[1] < 2500) p[0] = 'Lalpur Road';
+      }
+      const plaza = ['Plaza Chowk', 2226.9, -2999.7];
+      m.junctions.push(plaza);
+      m.labels.push([...plaza, null], ['Radium Road',1534,-4050,-1.5],
+        ['Lalpur Road',2570,-3440,0.6], ['Harmu Road',543,-3683,-1],
+        ['Ratu Road',475,-3886,0.18], ['Kanke Road',638,-4300,-1.4]);
       for (let [i, use] of Object.entries(buildingUses)) if (m.buildings[i]) m.buildings[i].use = use;
       if (m.buildings[1407] && contourFixes[1407]) m.buildings[1407][1] = contourFixes[1407];
       // The OSM snapshot includes mapped service lanes passing through 23 footprints.
