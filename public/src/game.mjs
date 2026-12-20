@@ -2153,16 +2153,103 @@ function pumps(m) {
     function box(w, h, d, c, x, y, z) {
       hm(new THREE.BoxGeometry(w, h, d), c, x, y, z, g);
     }
-    box(9, 0.37, 5, 0xefe8c9, 0, 4.56, 0);
-    box(9, 0.24, 5.02, 0xf06823, 0, 4.84, 0);
-    for (let k of [-1, 1]) {
-      box(0.25, 4.45, 0.25, 0x193459, k * 3, 2.23, 0);
-      box(0.85, 1.72, 0.59, 0xdb4123, k * 2, 0.86, 0.49);
-      box(0.7, 0.6, 0.08, 0x152730, k * 2, 1.24, 0.81);
+    const blue=0x153961, orange=0xf16a23, cream=0xf4f0e2, rubber=0x202733;
+    function label(text,w,X,Y,Z){
+      const board=plaque(text,w,.84,'#12365c');
+      board.position.set(X,Y,Z);
+      g.add(board);
     }
-    let title = plaque(stop.name, 7, 0.94, '#213959');
-    title.position.set(0, 4.57, 2.55);
-    g.add(title);
+    const depth=Math.max(0,7.6+(r.width||10)/2-r.d);
+    g.translateZ(-depth);
+    stop.forecourt={x:g.position.x,z:g.position.z};
+    box(21,.1,20,0x979996,0,.035,-3);
+    box(20,.34,13,cream,0,5.1,0);
+    box(20.1,.32,13.1,blue,0,5.42,0);
+    box(20.2,.46,13.2,orange,0,5.81,0);
+    label(stop.name,8,0,5.53,6.64);
+    for (const X of [-6,0,6]) {
+      box(.5,5,.5,blue,X,2.5,0);
+      box(1.38,.2,8,cream,X,.15,0);
+      for(const Z of [-2.7,2.7]){
+        box(1,1.85,.75,cream,X,1.17,Z);
+        box(1.02,.74,.77,orange,X,.65,Z);
+        box(1.04,.19,.8,blue,X,2.06,Z);
+        for(const side of [-1,1]){
+          box(.77,.52,.05,rubber,X,1.57,Z+side*.39);
+          box(.58,.11,.06,0x8edec9,X,1.6,Z+side*.41);
+          box(.065,1.05,.08,rubber,X+side*.59,1.21,Z);
+          box(.19,.34,.12,side>0?0x219752:blue,X+side*.56,1.5,Z+.12);
+        }
+      }
+    }
+    // Street view: glass rest lounge and office on left, separate WC on right.
+    const glass = new THREE.MeshPhongMaterial({color:0x9bd4ea,transparent:true,opacity:.26,
+      shininess:92,depthWrite:false,side:THREE.DoubleSide});
+    function pane(w,h,d,X,Y,Z){
+      const windowPane=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),glass);
+      windowPane.position.set(X,Y,Z);
+      g.add(windowPane);
+    }
+    const wood=0xad7043;
+    box(7,7.4,.18,cream,-6,3.75,-12.7);
+    for(const y of [3.8,7.45]) box(7.4,.24,5.6,blue,-6,y,-10.2);
+    for(const X of [-9.45,-2.55]){
+      pane(.05,7.2,5,X,3.75,-10.2);
+      for(const Z of [-12.65,-7.72]) box(.14,7.5,.14,blue,X,3.8,Z);
+    }
+    for(const y of [1.92,5.62]){
+      pane(6.85,3.45,.055,-6,y,-7.74);
+      for(const X of [-7.8,-6,-4.2]) box(.074,3.55,.09,blue,X,y,-7.7);
+    }
+    label('REST ROOM',5,-6,3.37,-7.58);
+    label('OFFICE',3.2,-6,7.24,-7.56);
+    box(.14,3.55,4.9,cream,-6,1.92,-10.2);
+    for(const X of [-7.72,-4.28]){
+      for(const side of [-1,1])box(.06,2.48,.09,wood,X+side*.61,1.31,-7.63);
+      box(1.28,.08,.09,wood,X,2.54,-7.63);
+      box(.045,.58,.08,cream,X+.47,1.25,-7.54);
+      box(2.55,.56,1.05,blue,X,.4,-11);
+      box(2.55,.85,.26,blue,X,.95,-11.4);
+      box(1.5,.14,.8,wood,X,.65,-9.2);
+      for(const side of [-1,1])box(.1,.6,.65,wood,X+side*.57,.36,-9.2);
+    }
+    // Repeated three-sided frames start at the roof slab, with 10 cm clear gaps.
+    const roofWidth=7.4, slat=.15, gap=.10, baseY=7.57;
+    const frames=Math.floor((roofWidth+gap)/(slat+gap));
+    for(let i=0;i<frames;i++){
+      const X=-6+(i-(frames-1)/2)*(slat+gap);
+      const timber=i%3===0?0xa36231:0xb87840;
+      for(const Z of [-12.86,-7.54]) box(slat,.72,.14,timber,X,baseY+.36,Z);
+      box(slat,.14,5.46,timber,X,baseY+.79,-10.2);
+    }
+    box(2.55,.13,1.05,wood,-7.35,4.77,-9.3);
+    for(const X of [-8.45,-6.25])box(.1,.85,.9,blue,X,4.33,-9.3);
+    box(.85,.52,.12,rubber,-7.5,5.14,-9.38);
+    for(const X of [-8,-6.55]){
+      box(.6,.12,.62,blue,X,4.43,-10.45);
+      box(.6,.72,.12,blue,X,4.8,-10.74);
+      box(.15,.5,.15,rubber,X,4.17,-10.45);
+    }
+    box(1.75,.37,2.65,wood,-4,4.1,-10.65);
+    box(1.7,.24,2.6,cream,-4,4.4,-10.65);
+    box(1.28,.17,.55,0xffffff,-4,4.6,-11.5);
+    box(1.73,.08,1.5,0x408bae,-4,4.55,-10.14);
+    // Workshop and detached opaque toilet block.
+    box(6,3.9,.2,cream,1.1,2,-12.7);
+    box(6.25,.25,5.4,blue,1.1,4,-10.2);
+    for(const X of [-1.8,4])box(.2,4,5,cream,X,2,-10.2);
+    label('MECHANIC',5,1.1,3.53,-7.53);
+    for(const X of [-.3,2.5]){
+      box(.28,2.95,.4,orange,X,1.54,-10);
+      box(.58,.24,3.9,blue,X,.4,-10);
+    }
+    box(4.1,3.4,4.2,cream,7.55,1.76,-10.5);
+    box(4.5,.2,4.65,blue,7.55,3.52,-10.5);
+    for(const X of [6.65,8.45]){
+      box(1.25,2.4,.1,blue,X,1.28,-8.35);
+      box(.12,.12,.1,cream,X+.4,1.28,-8.26);
+    }
+    label('TOILETS  /  WC',3.95,7.55,2.99,-8.25);
   }
 }
 function toastOnceEmpty(c) {
@@ -2180,7 +2267,7 @@ function refuel() {
 $('pump').onclick = refuel;
 function tank(c, dt) {
   c.fuel = Math.max(0, c.fuel - (Math.abs(c.v) * dt) / 750);
-  c.stop = places.find((p) => p.road && p.kind === 'fuel' && Math.hypot(c.x - p.road.x, c.z - p.road.z) < 18);
+  c.stop = places.find((p) => p.road && p.kind === 'fuel' && (Math.hypot(c.x - p.road.x, c.z - p.road.z) < 18 || (p.forecourt && Math.hypot(c.x-p.forecourt.x,c.z-p.forecourt.z)<12)));
   $('pump').hidden = !c.stop || Math.abs(c.v) > 0.5;
   $('pump').textContent = c.mesh.userData.ev ? 'Charge · G' : 'Refuel · G';
   $('tank').textContent = (c.mesh.userData.ev ? 'EV ' : 'Fuel ') + Math.ceil(c.fuel) + '%' + (c.damage ? ' · Engine '+(100-c.damage)+'%' : '');
