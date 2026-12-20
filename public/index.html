@@ -1,5 +1,5 @@
 <meta charset="utf-8">
-<title>Ranchi Open World · City Drive 14</title>
+<title>Ranchi Open World · City Drive 15</title>
 <!-- Character assets generated using HumanForge and CC0 MakeHuman / MPFB2 assets. https://github.com/abdulrehman043/humanforge/blob/main/LICENSE.ASSETS.md | GLTFLoader three.js r128 MIT -->
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <style>
@@ -81,12 +81,15 @@ button.go{margin-top:14px;background:var(--saffron);color:#1a1405;border:0;borde
 @media(max-height:570px){#start p,#start .keys{display:none}#start h1{font-size:40px}#start .l{margin-top:7px}}
 #loc{border-left:3px solid #ffbb51;background:#0b1624e8;max-width:240px;box-sizing:border-box}
 #zone{color:#8fe2d2}#nearbyPlace{font:500 12px/1.25 sans-serif;letter-spacing:0;text-transform:none;color:#ffd283;margin-top:4px}
-@media(max-width:760px){#loc{max-width:47vw;font-size:11px;padding:6px 8px}#loc small{font-size:9px}#nearbyPlace{font-size:11px}}
+@media(max-width:760px){#loc{max-width:37vw;font-size:11px;padding:6px 8px}#loc small{font-size:9px}#nearbyPlace{font-size:11px}}
 #nextChowk{margin-top:5px;border-top:1px solid #528e79;padding-top:4px;line-height:1.25;letter-spacing:0;font-size:12px;color:#a1ffdd;text-transform:none}
 #nextChowk:empty{display:none}
 @media(max-width:760px){#nextChowk{font-size:10px}#top{gap:2px}#net{padding:3px;font-size:9px}}
 .portrait #signalHud,.portrait #visit,.indoor #signalHud,.indoor #act,.indoor #sideLeft,.indoor #sideRight,.indoor #nextChowk,#pump[hidden],#visit[hidden]{display:none!important}
 @media(max-width:760px){#signalHud{top:auto!important;bottom:21%;font-size:10px!important;padding:3px 5px!important}#visit,#pump{bottom:32%!important}}
+@media(max-width:540px){#loc{max-width:47vw}#signalHud{bottom:29%}#menu{top:175px}}
+@media(max-height:520px){#visit,#pump{bottom:14%!important}#loc{font-size:10px;line-height:1.24}}
+.indoor #visit{left:16px;transform:none!important;bottom:105px!important}
 </style>
 
 <canvas id="c"></canvas>
@@ -113,12 +116,12 @@ button.go{margin-top:14px;background:var(--saffron);color:#1a1405;border:0;borde
     <input id="lookup" type="search" placeholder="Search roads, shops & places" aria-label="Search map" autocomplete="off" style="box-sizing:border-box;width:100%;padding:8px;margin:0 0 6px;border:0;border-radius:6px;font-size:16px">
     <div id="results" style="position:absolute;z-index:2;width:100%;max-height:38vh;overflow:auto;background:#111a29;touch-action:pan-y"></div>
     <canvas id="bm" width="1000" height="1000"></canvas>
-    <small style="display:block;margin-top:4px">Names © <a style="color:#94dceb" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors · ODbL</a></small><div id="bmnote">Ranchi · North ↑ · Tap to travel · 2037 = proposed routes</div></div>
+    <small style="display:block;margin-top:4px">Names © <a style="color:#94dceb" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors · ODbL</a> · <a href="blocks/license.txt" target="_blank" rel="noopener" style="color:#94dceb">Microsoft footprints · CDLA</a> · Estimated heights</small><div id="bmnote">Ranchi · North ↑ · Tap to travel · 2037 = proposed routes</div></div>
 </div>
 
 <div class="card" id="start">
   <div class="box">
-    <div class="tag">Phase 01 · City Drive · 14</div>
+    <div class="tag">Phase 01 · City Drive · 15</div>
     <h1>RAN<em>CHI</em></h1>
     <p>Kutchery Chowk se shuru karo. M se map kholo, mall ke paas I dabao ya Pahari Mandir ki seedhiyan chadho.</p>
     <div class="keys">
@@ -175,7 +178,7 @@ var cv=$('c');
 var renderer=null, flat=null;
 try {
   renderer=new THREE.WebGLRenderer({canvas:cv,antialias:true});
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.75));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,matchMedia('(pointer:coarse)').matches?1.25:1.65));
 } catch(err) {
   renderer=null;
   // A partially initialized WebGL canvas cannot switch context types.
@@ -296,6 +299,53 @@ function demoMap(){
   ];
   return {demo:true,roads:roads,water:water,buildings:buildings,places:places};
 }
+// Microsoft Global ML Building Footprints. See blocks/license.txt.
+// Quarter-metre delta coordinates, grouped in 250 m cells. Only decode nearby cells.
+const blocks=new Map(),decoded=new Map(),bizCells=new Map();
+async function loadBlocks(){
+ const parts=await Promise.all(Array.from({length:17},async(_,i)=>{
+   let r=await fetch('blocks/v15-'+String(i).padStart(2,'0'));
+   if(!r.ok)throw Error('Missing footprint file '+i);
+   return new Uint8Array(await r.arrayBuffer())
+ }));
+ let bytes=new Uint8Array(2469973),p=0;
+ for(let b of parts){bytes.set(b,p);p+=b.length}
+ if(p!==bytes.length)throw Error('Incomplete footprints');
+ let v=new DataView(bytes.buffer);
+ for(p=0;p<v.byteLength;){
+   let x=v.getInt8(p),z=v.getInt8(p+1),n=v.getUint32(p+2,true);p+=6;
+   blocks.set(ck(x,z),new DataView(bytes.buffer,p,n));p+=n
+ }
+}
+function buildingsAt(i,j){
+ const k=ck(i,j),v=blocks.get(k),base=bmap.get(k)||[];
+ if(!v)return base;
+ if(decoded.has(k))return decoded.get(k);
+ const list=base.slice();
+ let p=0;
+ function delta(){let n=v.getInt8(p++);if(n!==-128)return n;p+=2;return v.getInt16(p-2,true)}
+ while(p<v.byteLength){
+   let n=v.getUint8(p++),x=v.getInt16(p,true)/4+i*CH,z=v.getInt16(p+2,true)/4+j*CH;p+=4;
+   let pts=[x,z],x0=x,x1=x,z0=z,z1=z;
+   for(let t=1;t<n;t++){
+     x+=delta()/4;z+=delta()/4;pts.push(x,z);
+     x0=Math.min(x,x0);x1=Math.max(x,x1);z0=Math.min(z,z0);z1=Math.max(z,z1)
+   }
+   let cx=(x0+x1)/2,cz=(z0+z1)/2;
+   if(squares.some(q=>Math.hypot(q.x-clamp(q.x,x0,x1),q.z-clamp(q.z,z0,z1))<q.radius+6))continue;
+   let seed=Math.abs(Math.floor(x0*337+z0*159)),area=(x1-x0)*(z1-z0);
+   let levels=1+seed%(area<75?2:area<240?3:5);
+   let b={pts,x0,x1,z0,z1,t:seed%5,h:levels*3.23+.85,estimated:true};
+   for(let a of bizCells.get(k)||[]){
+     if(a.x<x0||a.x>x1||a.z<z0||a.z>z1||!inPoly(pts,a.x,a.z))continue;
+     b.brand=a.name;a.signed=true;break
+   }
+   list.push(b)
+ }
+ if(decoded.size>=180)decoded.delete(decoded.keys().next().value);
+ decoded.set(k,list);return list
+}
+
 function loadMap(){
   return fetch('ranchi_map.json?survey=261218').then(function(r){if(!r.ok)throw new Error('no map');return r.json();})
     .then(function(j){j.demo=false;return j;}).catch(function(){return demoMap();});
@@ -355,7 +405,8 @@ function prepare(m){
   for(let r of m.roads)if(r[3]){
     let p=r[2];for(let a of [p.slice(0,2),p.slice(-2)])ends.set(a.join(),1+(ends.get(a.join())||0))
   }
-  m.roads.forEach(function(r){
+  const wayNames=m.demo?{}:{"1":"Hatia Road","8":"JAGARNATH PUR CHOWK","12":"GOAL CHAKER","20":"gol chakkar","22":"Ratu Road","29":"NH33","37":"रांची पुरुलिअा मार्ग","46":"Chutia road","49":"Harmu Mukti Dham Setu","50":"Firayalal Chowk Junction","51":"high court path","52":"high court path","53":"Hazaribagh Road","54":"Hinoo Main road","55":"Sastri Market Main Road","58":"Mahatma Gandhi Road","61":"RATAN TAKIES","62":"Dipti Para Road","66":"GOAL CHAKKAR","67":"Tagore Hill Rd","71":"Harmu Road","73":"Kutcheri Road","75":"upper bazra road","76":"Old Hazaribagh Road","78":"circular road","79":"Hazaribagh Road","80":"Dharna Road","83":"Approach Road","98":"Dhurwa Road","112":"hatia","114":"Vandraw Road","120":"Approach Road","126":"Ambedkar Road","182":"Pragati Path","184":"Ranchi Club Road","185":"Kanke - Boreya Road","186":"Station Road","191":"Harmu Road","193":"Hans Alley","194":"Kadru Flover","197":"Hazaribagh Road","198":"circular road","201":"Daladili Road","208":"ranchi college road","210":"Vivekananda Path","211":"Street Number 2, Vidyapati Nagar","213":"Street Number 3, Vidyapati Nagar","215":"2B Type Quarter Road","216":"Pundag Road","218":"stadium road","219":"karamtoli to ranchi university road","220":"vardaman compound","222":"Lowadih Chowk Road","223":"Connecting Samlong and Old NH333","225":"Connecting Road (Chutia main road to Pragati Path)","226":"auditorium road","227":"Devi Mandap Road","228":"Kathal more road","230":"Devi mandap","234":"pahari mandir road","235":"bishwanath girls hostel","236":"lalji hirji","237":"vishnu gali","238":"UPEER BAZAR ROAD","239":"radhe shyam gali","240":"D.A.V kapil dev road to Sharjanan Chowk","242":"piska more","243":"Jaminagar Road","244":"ashok nagar road no. 1","245":"Ashok Nagar road no.2","246":"Upper Bazar Road","247":"bar assotiation road","248":"kumhar toli","249":"marwari womens clge Road","250":"Seva Sadan Bada Talab Road","251":"Kadru Road way to Argora Chowk","254":"HURMU HOUSING COLONY ROAR","256":"Ashok vihar road","257":"SATDIAM ROAD","258":"p.p. compound","259":"ccl road","260":"Shivganj","262":"Vishnu Puri Vardhman Compound 1","263":"Alka Puri Road","266":"JJ Road","272":"kadro road way to argora chowk","274":"harmu colony road","275":"Nirmala College Road","277":"piese road","278":"Hinpidi Gali","279":"Airport Road","280":"Birsa Chowk","281":"New Police Line Road","282":"Police Line Colony","283":"Kali mandir road , Burdwan Compound","326":"Underpass","429":"Dibdhi Flyover","430":"Dibdhi Flyover","431":"Dibdhi Flyover","432":"Dibdhi Flyover","445":"Mahatma Gandhi Road","448":"(MAHATMA GANDHI ROAD)","451":"Vivekanand Chowk","452":"Ratu Road","453":"karpuri thakur chawk","454":"ranchi college road","455":"Adelhatu Road","456":"New NAGRA Toli street","457":"New SBI Colony Road","458":"New Nagra Toli Street","459":"New Nagra Toli Street","460":"New Nagra Toli","461":"New Nagra Toli","462":"sadar thana;kokar","463":"jatin chandra road","464":"NAGRA TOLI ROAD","466":"Nagra Toli street road","467":"76 CIRCULAR ROAD","469":"S.N.Yadav.Gali","470":"peace road","478":"Don Bosco School Road","515":"Latma Rd","574":"Rd No. 1","578":"Sulanki Rd 1","590":"Hatia Station Rd","609":"Sulanki Chowk Rd 5","611":"Hatia Station Rd","615":"Sulanki Rd 2","649":"Bara Lal Street","662":"Zila School road","776":"Kali Babu Street","780":"Jagat Pal Street","798":"Kali Babu Street","815":"ccl road","829":"upper bazar road","831":"Morahabadi Road","832":"ccl road","834":"Morabadi road","835":"Morabadi road","836":"karamtoli to ranchi university road","948":"vardaman compound","991":"pahari mandir road","992":"NAGRA TOLI ROAD","1094":"Srinagar Road Number 2","1095":"Vidya Nagar Road","1112":"Bhawani Nagar","1134":"Anandpuri Chowk, Vidyanagar Road","1141":"Anandpuri Chowk, Vidyanagar Road","1143":"Anandpuri Chowk, Vidyanagar Road","1144":"Vidya Nagar Road Number 3","1146":"Vidya Nagar Road Number 2","1152":"Vidya Nagar Road Number 1","1164":"Kishoreganj Road number 4","1166":"Irgu Toli","1227":"Vidya Nagar Road","1234":"Rd number 5K","1239":"Anandpuri Chowk","1253":"P.P. Compound","1256":"P.P Compound","1257":"MARWARI COLLEGE ROAD","1273":"Sujata Chowk","1274":"Mahatma Gandhi Road","1330":"Nizam Nagar","1335":"Purani Ranchi","1338":"Kishoreganj Road Number 1","1344":"Ranglal Jalan Road","1359":"Ganesh Narayan Sabu Chowk","1389":"Nur Nagar","1436":"H H Colony","1438":"Mojahid Nagar","1453":"Mojahid Nagar, Hindpiri","1483":"Connecting Road (Chutia main road to Pragati Path)","1710":"Subash Colony, Kadru","1736":"Kadru road","1852":"puran vihar","1904":"B.T Road","1906":"Kishoreganj Road Number 2","1907":"New Kishoreganj Road Number 8","1910":"Irgu Toli","1919":"bariatumarg","2077":"hotel Royal retreat","2085":"Rahmat colony masjid line","2263":"Mahatma Gandhi Road","2424":"Airport Road","2505":"Airport Road","2506":"Airport Road","2536":"Hinoo Main Road","2569":"Mahatma Gandhi Road","2570":"Mahatma Gandhi Road","2571":"Mahatma Gandhi Road","2572":"Bhita road","2573":"sai coloni","2575":"Nagra Toli street road","2578":"RIADA Road","2579":"Samlong Road","2580":"new prakash nagar","2581":"High Tension Road","2582":"High Tension Road","2584":"RIMS ROAD","2585":"Mahatma Gandhi Road","2586":"Mahatma Gandhi Road","2587":"Mahatma Gandhi Road","2588":"Mahatma Gandhi Road","2589":"Purluia Road","2590":"Purluia Road","2700":"Ranchi Bypass","2701":"Ranchi Bypass","2702":"Ranchi Bypass","2703":"Ranchi Bypass","2704":"Ranchi Bypass","2705":"Ranchi Bypass","2706":"Ranchi Bypass","2707":"Ranchi Bypass","2708":"Ranchi Bypass","2709":"Ranchi Bypass","2710":"Ranchi Bypass","2711":"Ranchi Bypass","2712":"Ranchi Bypass","2713":"Ranchi Bypass","2714":"Ranchi Bypass","2715":"Ranchi Bypass","2716":"Ranchi Bypass","2717":"Ranchi Bypass","2718":"Ranchi Bypass","2719":"Ranchi Bypass","2720":"Ranchi Bypass","2721":"Ranchi Bypass","2722":"Ranchi Bypass","2723":"Ranchi Bypass","2724":"Ranchi Bypass","2725":"Ranchi Bypass","2726":"Ranchi Bypass","2727":"Ranchi Bypass","2728":"Ranchi Bypass","2729":"Ranchi Bypass","2730":"Ranchi Bypass","2731":"Ranchi Bypass","2732":"Ranchi Ring Road","2733":"Ranchi Ring Road","2734":"Ranchi Ring Road","2735":"Ranchi Ring Road","2736":"Ranchi Ring Road","2737":"Ranchi Ring Road","2738":"Ranchi Ring Road","2739":"Ranchi Ring Road","2740":"Ranchi Ring Road","2741":"Ranchi Ring Road","2742":"Ranchi Ring Road","2743":"Ranchi Ring Road","2744":"Ranchi Ring Road","2745":"Ranchi Ring Road","2746":"Ranchi Ring Road","2747":"Ranchi Ring Road","2748":"Ranchi Ring Road","2749":"Ranchi Ring Road","2750":"Ranchi Ring Road","2751":"Ranchi Ring Road","2752":"Ranchi Ring Road","2753":"Ranchi Ring Road","2754":"Ranchi Ring Road","2755":"Ranchi Ring Road","2763":"Kanke road","2765":"Shastri Nagar, Lane 2","2766":"Shastri nagar, Lane 1","2767":"Shastri nagar, Lane 3","2768":"Shastri nagar, Lane 4","2769":"Shastri nagar, Lane 5","2794":"Joda Talab Road","2795":"Cheshire Home Road","2796":"चेशायर होम रोड","2834":"industrial area","3036":"Bargain Road","3126":"haider ali , road","3128":"AG Colony Road","3238":"Oberoy Road","3279":"Rd Number 2","3287":"Adelhatu Road","3292":"Lane Number 7","3293":"Lane Number 6","3295":"Lane Number 4","3296":"Lane Number 2","3297":"Lane Number 3","3414":"Sangam Kothi Gali","3458":"Metro Gali","3459":"Mount Motor Gali","3495":"CIP Road","3496":"CIP Hostel Road","3503":"Badi Masjid Road","3505":"BAU Road","3509":"Hatma road","3510":"Hatma Talab Road","3513":"Kadma Road","3576":"Panchsheel Colony Rd","3609":"Hochar - Kanke Road","3615":"Itki Road","3616":"Ranchi Bypass","3617":"Ranchi Bypass","3629":"Hatiagonda Road","3660":"Vikash Nagar Rd 2","3685":"doranda college road","3687":"swarnrekha hatia road","3705":"New Airport Road","3791":"Kaju Bagan Road","4079":"Gandhinagar internal road","4080":"Gandhinagar colony road","4083":"Lane Number 1","4088":"Lane number 1","4089":"Kanke - Sukurhuttu Road","4090":"Kadma Road","4114":"Bhitha - Adelhatu Road","4126":"Hatiagonda Road","4127":"Kanke Dam road","4130":"Kanke Dam road","4134":"Ratu Road","4135":"Ratu Road","4141":"Chatakpur Road","4148":"Ranchi Ring Road","4149":"Ranchi Ring Road","4150":"Ranchi Ring Road","4151":"Ranchi Ring Road","4154":"Ranchi Ring Road","4155":"Ranchi Ring Road","4156":"Ranchi Ring Road","4157":"Ranchi Ring Road","4158":"Ring Road Off-ramp","4161":"Ring Road On-ramp","4162":"Ranchi Ring Road","4163":"Ranchi Ring Road","4164":"Ranchi Ring Road","4165":"Ranchi Ring Road","4169":"Ranchi Ring Road","4170":"Ranchi Ring Road","4171":"Ranchi Ring Road","4172":"Ranchi Ring Road","4176":"Ranchi Ring Road","4177":"Ranchi Ring Road","4178":"Ranchi Ring Road","4179":"Ranchi Ring Road","4181":"Ranchi Ring Road","4182":"Ranchi Ring Road","4184":"Ranchi Ring Road","4185":"Ranchi Ring Road","4186":"Ranchi Ring Road","4187":"Ranchi Ring Road","4193":"Ranchi Ring Road","4194":"Ranchi Ring Road","4195":"Ranchi Ring Road","4196":"Ranchi Ring Road","4225":"pustak path","4227":"Rock Graden Road","4230":"Prem Nagar Road No. 3","4257":"Ratu Road","4258":"Ratu Road","4259":"Shastri lane","4260":"Ratu Road","4261":"Ratu Road","4300":"khijri basti road","4329":"kadro road way to argora chowk","4332":"Flyover","4763":"Prem Nagar Rd No. 2","5234":"Dhurwa Road","5235":"Dhurwa Road","5518":"Ranchi Ring Road","5519":"Ranchi Ring Road","5520":"Ranchi Ring Road","5521":"Ranchi Ring Road","6257":"Kathal more road","6258":"Kathal more road","6259":"Pundag Road","6260":"Pundag Road","6365":"Tiklitola road","6368":"Cambrian school internal road","6378":"Dhawan Nagar - Chandni Chowk road","6623":"Chatakpur Road","7609":"AG Colony Road","7755":"Kanke Dam road","7927":"CUJ Gate - University Road","8650":"Bargain Road","9005":"Panchsheel Colony Rd","9080":"Road No 1","9654":"Gandhinagar - Adalhatu road","9865":"Ranchi Ring Road","9866":"Ranchi Ring Road","9867":"Ranchi Ring Road","9868":"Ranchi Ring Road","11131":"New Airport Road","11685":"GOAL CHAKKAR","11692":"GOAL CHAKKAR","11712":"Approach Road","11713":"Approach Road","12059":"Indian Institute Of Management Ranchi, Road","12656":"Kadma Road","13422":"Vidya Nagar Road","13423":"Vidya Nagar Road","13820":"Ranchi Bypass","13821":"Ranchi Bypass (u/c)","13983":"Montfort School Internal Road","14111":"Judge colony road","14490":"IICM Internal Road","14492":"IICM Internal road","14493":"IICM Internal Road","14494":"IICM Internal Road","14495":"IICM Internal Road","14680":"Hinpidi Gali","15951":"RATAN TAKIES","16358":"Shastri lane","16480":"Agrashan Path","16570":"Baghan Chowk","16913":"Hatma Talab Road","16967":"Lane number 2","17181":"Dreamz apartment road","17196":"Kids park school road","17293":"Lane number 2A","17324":"Morabadi road","17577":"Approach Road","17909":"Morahabadi Road","17910":"Morahabadi Road","17948":"bariatumarg","17955":"NH33","17956":"NH33","17957":"Booty more","17958":"NH33","17969":"Ranchi Bypass","17970":"Ranchi Bypass","17975":"Kanke Road","17978":"Upper Bazar Road","17979":"MARWARI COLLEGE ROAD","17982":"GOAL CHAKKAR","17983":"GOAL CHAKKAR","17984":"circular road","17985":"Kutcheri Road","17992":"Itki Road","17993":"RATAN TAKIES","17994":"RATAN TAKIES","17997":"circular road","17998":"circular road","17999":"circular road","18019":"Kadru road","18020":"Kadru road","18021":"Harmu Bypass Road","18023":"Harmu Bypass Road","18024":"Harmu Mukti Dham Setu","18025":"Harmu Road","18026":"Kanke Road","18039":"P.P. Compound","18040":"P.P. Compound","18041":"P.P. Compound","18042":"P.P. Compound","18043":"MARWARI COLLEGE ROAD","18110":"Old Hazaribagh Road","18122":"upper bazra road","18123":"upper bazar road","18124":"Ranchi Bypass","18125":"Ranchi Bypass","18128":"Ranchi Bypass","18129":"Ranchi Bypass","18130":"Kadru road","18152":"Ranchi Bypass (u/c)","18153":"Ranchi Bypass","18154":"Ranchi Bypass","18160":"GOAL CHAKKAR","18170":"रांची पुरुलिअा मार्ग","18770":"Harmu Bypass Road","18771":"Ratu Road","18772":"Ratu Road","18774":"Ratu Road","18775":"Ratu Road","18922":"Mahatma Gandhi Road","18940":"Underpass","18944":"Underpass","18970":"high court path","18974":"Mahatma Gandhi Road","18988":"Kanke road","18989":"Mahatma Gandhi Road","18990":"Mahatma Gandhi Road","19029":"Road No 1","19030":"Road No 1","19031":"Panchsheel Colony Rd","19032":"Panchsheel Colony Rd","19059":"Jaminagar Road","19060":"Old Hazaribagh Road","19061":"Ranchi Club Road","19066":"Ranchi Bypass","19067":"Ranchi Bypass","19068":"Ranchi Bypass","19069":"Ranchi Bypass","19070":"Ranchi Bypass","19071":"Ranchi Bypass (u/c)","19072":"Ranchi Bypass (u/c)","19073":"Ranchi Bypass (u/c)","19074":"Ranchi Bypass (u/c)","19082":"Flyover","19094":"Samlong Road","19115":"Ranchi Bypass","19116":"Ranchi Bypass","19119":"Ratu Road","19120":"Ratu Road","19121":"Ratu Road","19133":"Old Hazaribagh Road","19134":"Old Hazaribagh Road","19135":"Old Hazaribagh Road","19136":"Old Hazaribagh Road","19137":"Old Hazaribagh Road","19238":"Dibdhi Flyover","19239":"Dibdhi Flyover","19240":"Dibdhi Flyover","19241":"Dibdhi Flyover","19242":"Flyover","19243":"Flyover","19245":"Underpass","19247":"AG Colony Road","19249":"Old Hazaribagh Road","19253":"Ratu Road","19256":"NH33","19257":"NH33","19296":"Jaminagar Road","19302":"Birla Maida Road","19308":"Vidyapati Nagar road","19315":"CIP Road","19317":"BAU Road","19319":"Dhawan Nagar - Chandni Chowk road","19325":"Hatma road","19326":"circular road","19327":"Rahman Street","19328":"Rahman Street","19330":"Lame Number 3","19331":"Lane Number 4","19332":"Lane Number 5","19333":"Lane Number 5","19334":"Lane Number 8","19352":"Hazaribagh Road","19364":"St. Charles School Rd","19368":"Hatia Station Rd","19450":"Old Hazaribagh Road","19451":"Old Hazaribagh Road","19452":"Old Hazaribagh Road","19453":"Old Hazaribagh Road","19512":"NH33","19521":"NH33","19527":"upper bazar road","19528":"upper bazar road","19532":"Ratu Road","19534":"upper bazar road","19535":"upper bazar road","19536":"upper bazra road","19537":"upper bazra road","19538":"upper bazra road","19554":"lalji hirji","19555":"lalji hirji","19563":"Ratu Road","19671":"Ranchi Bypass","19672":"Ranchi Bypass","19673":"Ranchi Bypass","19674":"Ranchi Bypass","19675":"Ranchi Bypass","19677":"Ranchi Bypass","19678":"Ranchi Bypass","19680":"Ranchi Bypass","19792":"Ranchi Ring Road","19794":"Ranchi Ring Road","19795":"Ranchi Ring Road","20010":"Ranchi Bypass","20011":"Ranchi Bypass","20038":"Ranchi Ring Road","20040":"Ranchi Ring Road","20041":"Ranchi Ring Road","20094":"Ranchi Bypass","20096":"Ranchi Bypass","20106":"Ranchi Bypass","20107":"Ranchi Bypass (u/c)","20108":"Ranchi Bypass","20109":"Ranchi Bypass","20111":"Ranchi Bypass","20113":"Ranchi Bypass","20200":"Ranchi Bypass","20240":"Ranchi Bypass"};
+  m.roads.forEach(function(r,ri){
     var cls=r[0],ring=r[1],p=r[2];
     let total=0,along=0;
     if(r[3])for(let k=2;k<p.length;k+=2)total+=Math.hypot(p[k]-p[k-2],p[k+1]-p[k-1]);
@@ -377,7 +428,7 @@ function prepare(m){
         var key=ck(Math.floor((sx+ex)/2/CH),Math.floor((sz+ez)/2/CH)),l=segs.get(key);
         if(!l){l=[];segs.set(key,l);}
         if(len<.01)continue;
-        let segment={x1:sx,z1:sz,x2:ex,z2:ez,cls,ring,width:ring?14:ROADW[cls]};
+        let segment={streetName:wayNames[ri],x1:sx,z1:sz,x2:ex,z2:ez,cls,ring,width:ring?14:ROADW[cls]};
         if(r[3]){
           segment.y1=rise(along);along+=len/n;segment.y2=rise(along);
         }
@@ -526,7 +577,7 @@ function nearestRoad(x,z,range){
     var l=segs.get(ck(i,j));if(!l)continue;
     for(var k=0;k<l.length;k++){
       var s=l[k],dx=s.x2-s.x1,dz=s.z2-s.z1,L=dx*dx+dz*dz||1,t=clamp(((x-s.x1)*dx+(z-s.z1)*dz)/L,0,1),px=s.x1+dx*t,pz=s.z1+dz*t,d=(px-x)*(px-x)+(pz-z)*(pz-z);
-      if(d<bd){bd=d;var l2=Math.sqrt(L);best={width:s.width,x:px,z:pz,hx:dx/l2,hz:dz/l2,d:Math.sqrt(d)};}
+      if(d<bd){bd=d;var l2=Math.sqrt(L);best={streetName:s.streetName,width:s.width,x:px,z:pz,hx:dx/l2,hz:dz/l2,d:Math.sqrt(d)};}
     }
   }
   return best;
@@ -601,7 +652,34 @@ function buildRoads(i,j,details=true){
       let A=point(a,w,y),B=point(b,w,y),C=point(b,v,Y),D=point(a,v,Y);
       face(A,B,C,c);face(A,C,D,c)
     }
+    // Keep paved shoulders continuous into the drain covers.
+    if(width>=8)for(let side of [-1,1])strip(0,d,side*(width/2+.73),side*(width/2+1.85),.015,.015,[.45,.41,.36]);
     let junction=squares.find(q=>distanceTo(s,q.x,q.z)<q.radius+16);
+    if(details&&!junction&&width>=8&&d>16){
+      // Tapered street lamps and roadside planting, batched with the road.
+      for(let side of [-1,1]){
+        let t=d*(side===1?.29:.75),e=side*(width/2+1.22),[X,_,Z]=point(t,e,0);
+        if(paved(X,Z)||inWater(X,Z))continue;
+        function band(y,Y,r,R,color,shift=0,top=shift){
+          for(let k=0;k<7;k++){
+            function v(n,H,r,S){let a=n*PI*2/7;return point(t+r*Math.sin(a),e+r*Math.cos(a)+S,H)}
+            let a=v(k,y,r,shift),b=v(k+1,y,r,shift),c=v(k+1,Y,R,top),f=v(k,Y,R,top);
+            face(a,b,c,color);face(c,f,a,color)
+          }
+        }
+        if(side===1){
+          let gray=[.29,.31,.32];
+          band(0,.68,.21,.15,gray);band(.68,6.65,.109,.062,gray);
+          band(6.65,7.17,.072,.052,gray,0,-2);
+          band(7.17,7.3,.21,.35,gray,-2);disk(X+2*dz,Z-2*dx,.21,7.16,[.99,.93,.78],8)
+        }else{
+          band(.02,3,.16,.085,[.23,.14,.085]);
+          let h=4.2+Math.abs(x1%1);
+          band(2.3,h,0,1.6,[.036,.18,.046]);band(h,h+.8,1.6,1.13,[.09,.28,.055]);
+          band(h+.8,h+1.3,1.13,0,[.17,.38,.08])
+        }
+      }
+    }
     if(details)for(let a=0;a<d;a+=2){
       let b=Math.min(a+2,d);
       if(b-a<.07)continue;
@@ -641,13 +719,15 @@ function buildRoads(i,j,details=true){
         ironBar(a,Math.min(a+.09,b),-.045,.045,.24,1.13);
         ironBar(a,b,-.035,.035,.36,.42);
         ironBar(a,b,-.035,.035,.91,.97);
-        let count=Math.max(1,Math.floor((b-a)/.30));
+        let count=Math.max(1,Math.floor((b-a)/(compact?.48:.30)));
         for(let k=0;k<count;k++){
           let t=a+(k+.5)*(b-a)/count;
           ironBar(t-.019,t+.019,-.019,.019,.42,1.04);
           let rings=[[1.01,.014],[1.055,.047],[1.10,.063],[1.15,.045],[1.23,.003]];
-          for(let j=1;j<rings.length;j++)for(let n=0;n<6;n++){
-            let p=n*PI/3,q=(n+1)*PI/3;
+          if(compact)rings=[[1.01,.025],[1.12,.066],[1.23,.004]];
+          let sides=compact?4:6;
+          for(let j=1;j<rings.length;j++)for(let n=0;n<sides;n++){
+            let p=n*2*PI/sides,q=(n+1)*2*PI/sides;
             let [y0,r0]=rings[j-1],[y1,r1]=rings[j];
             let A=point(t+r0*Math.cos(p),r0*Math.sin(p),h+y0),B=point(t+r0*Math.cos(q),r0*Math.sin(q),h+y0),C=point(t+r1*Math.cos(q),r1*Math.sin(q),h+y1),D=point(t+r1*Math.cos(p),r1*Math.sin(p),h+y1);
             face(A,B,C,steel);face(A,C,D,shine);
@@ -689,7 +769,7 @@ function buildRoads(i,j,details=true){
 }
 var TINTS=[[1,1,1],[0.94,0.85,0.77],[0.79,0.84,0.91],[0.91,0.79,0.79],[0.84,0.91,0.79]];
 function buildBuildings(i,j){
-  var l=bmap.get(ck(i,j));if(!l)return null;
+  var l=buildingsAt(i,j);if(!l.length)return null;
   let signs=[];var front=[],fu=[],wp=[],wu=[],wc=[],rp=[],rc=[],boxes=[];
   l.forEach(function(b){
     var p=b.pts,n=p.length/2,h=b.h,t=TINTS[b.t],acc=0;
@@ -736,6 +816,21 @@ function buildBuildings(i,j){
         panel(wp,wu,point(u,y),point(U,y),point(U,Y),point(u,Y),tx+.002,ty+.002,tx+.248,ty+.125*clamp(Math.round(h/rows/3.3),1,4)-.002);
         for(let q=0;q<6;q++)wc.push(...t)
       }
+      if(a===shop&&len>5&&h>6&&style!==2){
+        // Projecting balconies with individual masonry cheeks and steel rails.
+        function beam(u,U,y,Y,r,tint){
+          let A=point(u,y,r),B=point(U,y,r),C=point(U,Y,r),D=point(u,Y,r);
+          pushTri(rp,A,B,C);pushTri(rp,A,C,D);for(let v=0;v<6;v++)rc.push(...tint)
+        }
+        const steel=[.11,.15,.16];
+        for(let y=4.1;y<h-2;y+=3.34){
+          let u=Math.max(.2,(len-7)/2),U=len-u;
+          ledge(y,.78,.18,[.64,.59,.51]);
+          beam(u,U,y+.9,y+.98,.76,steel);
+          beam(u,U,y+.08,y+.21,.76,steel);
+          for(let k=u;k<U;k+=compact?.65:.37)beam(k,k+.047,y+.1,y+.95,.76,steel)
+        }
+      }
       if(style!==2)ledge(h+.09,.25,.28,[.54,.51,.48]);
       if(a===shop){
         let w=Math.min(9,len-.24),u=(len+sign*w)/2,U=len-u,id=(seed>>3)%16,tx=id%4*.25,ty=.75-(id>>2)*.25;
@@ -776,7 +871,7 @@ function buildBuildings(i,j){
   out.meshes.forEach(m=>{m.castShadow=true;m.receiveShadow=true});
   return out;
 }
-var chunks=new Map(),RR=4,BR=2,focusKey='',lastScan=0;
+var chunks=new Map(),RR=compact?2:3,BR=compact?1:2,focusKey='',lastScan=0;
 function disposeMesh(m){if(m.userData.sign){m.material.map.dispose();m.material.dispose()}scene.remove(m);m.geometry.dispose();}
 function updateChunks(px,pz,budget){
   if(flat)return;
@@ -786,6 +881,7 @@ function updateChunks(px,pz,budget){
     var d=Math.max(Math.abs(i-ci),Math.abs(j-cj)),k=ck(i,j),c=chunks.get(k);
     if(!c){c={i:i,j:j,road:undefined,bld:undefined};chunks.set(k,c);}
     if(c.road===undefined||c.detail!==(d<=1))todo.push([d,c,0]);
+    if(d>BR&&c.bld){c.bld.meshes.forEach(disposeMesh);c.bld=undefined}
     if(d<=BR&&c.bld===undefined)todo.push([d-0.5,c,1]);
   }
   todo.sort(function(a,b){return a[0]-b[0];});
@@ -815,7 +911,7 @@ function collideBoxes(x,z,rad,out){
           if(d<best){best=d;px=ex;pz=ez}
         }
         let inside=inPoly(p,x,z);
-        if(!inside&&(best>=rad||paved(x,z)))continue;
+        if((!inside&&best>=rad)||paved(x,z))continue;
         let scale=(inside?-1:1)*(rad+.002)/(best||1);
         x=px+(x-px)*scale;z=pz+(z-pz)*scale;
         hit=true;
@@ -929,6 +1025,19 @@ function citizen(i){
  if(i%4===0)hm(humanGeo().head,0x211711,0,.6,-.095,u.torso).scale.set(.94,1.65,.64);
  return g
 }
+// Six procedurally shaded sky/streetscape faces, shared across paint materials.
+const skyReflections=new THREE.CubeTexture(Array.from({length:6},(_,i)=>{
+ let c=document.createElement('canvas');c.width=c.height=128;
+ let ctx=c.getContext('2d'),grad=ctx.createLinearGradient(0,0,0,128);
+ for(let [v,color] of [[0,'#75a9d0'],[.46,'#e3f1f6'],[.51,'#f8ede0'],[.55,'#445459'],[1,'#303439']])grad.addColorStop(v,color);
+ ctx.fillStyle=i===2?'#75a9d0':i===3?'#303439':grad;ctx.fillRect(0,0,128,128);
+ if(i!==2&&i!==3)for(let j=0;j<8;j++){
+   let h=8+((i*13+j*19)%29);
+   ctx.fillStyle=j%2?'#65747d':'#938d82';ctx.fillRect(16*j,72-h,16,h);
+   ctx.fillStyle='#d3d7cc';for(let y=74-h;y<66;y+=6)ctx.fillRect(16*j+2,y,11,2)
+ }
+ return c
+}));skyReflections.needsUpdate=true;
 function makeCar(ci,type=ci%4){
  let g=new THREE.Group(),col=CARCOL[ci%8],dark=0x1b2026;
  function box(w,h,d,c,x,y,z){return hm(new THREE.BoxGeometry(w,h,d),c,x,y,z,g)}
@@ -995,7 +1104,7 @@ function makeCar(ci,type=ci%4){
    let geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(v,3));geo.setIndex(idx);geo.computeVertexNormals();
    let part=new THREE.Mesh(geo,material);g.add(part);return part
  }
- const paint=new THREE.MeshPhongMaterial({color:col,shininess:92,specular:0x777d84});
+ const paint=new THREE.MeshPhongMaterial({color:col,shininess:105,specular:0xa5b6c5,envMap:skyReflections,reflectivity:.22,combine:THREE.MixOperation});
  shell([[-L,W*.845,.4,belt-.11],[-L+.09,W*.94,.35,belt-.045],[-L+.31,W,.32,belt],[-L*.64,W*1.014,.31,belt+.026],[-.42,W*.995,.31,belt],[.61,W,.31,belt+.012],[L*.64,W*1.012,.32,belt-.017],[L-.34,W,.32,belt-.061],[L-.13,W*.965,.34,belt-.106],[L,W*.864,.38,belt-.184]],paint);
  const back=sedan?R-.89:R-.4;
  let glass=shell([[back,W*.925,belt-.034,belt+.066],[R-.13,W*.91,belt-.035,H-.122],[R+.13,W*.9,belt-.035,H-.039],[F-.16,W*.896,belt-.035,H-.035],[F,W*.9,belt-.035,H-.064],[F+.68,W*.925,belt-.035,belt+.074]],new THREE.MeshPhongMaterial({color:0x355269,shininess:110,transparent:true,opacity:.54,depthWrite:false}),true);
@@ -1040,7 +1149,14 @@ function makeCar(ci,type=ci%4){
  hm(new THREE.BoxGeometry(.05,.046,.18),0xa5aab4,.045,.14,-.85,door);
  box(.84,.22,.055,dark,0,belt-.33,L);box(.43,.11,.05,0xe3e2d8,0,.56,-L);
  // Dashboard, seats, trim and live instrument cluster
- const trim=0x202832;
+ const trim=[0x202832,0x1b242c,0x362921,0x26252a][type%4];
+ for(let side of [-1,1]){
+   for(let j=0;j<3;j++)box(.006,.009,1.12,0xad9675,side*(W-.098),belt+.046+j*.013,0);
+   box(.105,.085,.31,0x26323b,side*(W-.13),belt-.045,-.1);
+   for(let j=0;j<4;j++)box(.11,.035,.008,dark,side*(.16+j*.106),.446,L+.081)
+ }
+ if(suv)for(let z of [R+.32,F-.25])box(1.31,.033,.056,0x303339,0,H+.069,z);
+ 
  // Padded lower dash, instrument hood and steering column.
  box(W*1.76,.22,.27,trim,0,belt-.063,.39);
  box(W*1.67,.009,.016,0x8795a2,0,belt+.035,.249);
@@ -1228,11 +1344,21 @@ function poseRig(g,index){
  float edge = pow(1.0-clamp(dot(normal,normalize(vViewPosition)),0.,1.),3.);
  gl_FragColor.rgb=pow(max(vec3(0.),gl_FragColor.rgb*1.03+edge*vec3(.017,.021,.026)),vec3(.48));
  `)};
+ if(skin){
+   // Use the skin albedo to keep local detail in the bright cheek and forehead highlights.
+   m.roughness=.62;
+   m.onBeforeCompile=shader=>{shader.fragmentShader=shader.fragmentShader.replace('#include <encodings_fragment>',`
+     vec3 c=max(gl_FragColor.rgb,vec3(0.));
+     float rim=pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),3.);
+     c=c/(vec3(.94)+.38*c)+rim*vec3(.019,.011,.009);
+     gl_FragColor.rgb=pow(c,vec3(.48));
+   `)}
+ }
  if(skin)m.color.setRGB([.62,.72,.47,.68][index],[.435,.52,.325,.49][index],[.34,.418,.238,.385][index]);
  if(hair){cutHair(n.geometry,index);m.color.setHex([0x342729,0x503028,0x201d20,0x804937][index]);m.roughness=.51;
  m.onBeforeCompile=shader=>{shader.fragmentShader=shader.fragmentShader.replace('#include <encodings_fragment>',
  'gl_FragColor.rgb=pow(max(gl_FragColor.rgb*.42,vec3(.0005)),vec3(.55));')};
- m.alphaTest=.38;m.depthWrite=true}
+ m.alphaTest=.32;m.depthWrite=true}
  }if(n.isBone)bones[n.name.replace('mixamorig','')]=n});
  root.updateMatrixWorld(true);
  for(let [name,b] of Object.entries(bones)){
@@ -1263,7 +1389,7 @@ function poseRig(g,index){
  move+=((speed>.1?1:0)-move)*a;run+=((speed>4?1:0)-run)*a;
  let jump=Math.min(1,jumpY*2),w=move*(1-seat)*(1-jump);
  cycle+=dt*(6.6+run*5.5)*Math.min(1,speed/2.3);
- root.position.x=.026*w*Math.cos(cycle)+.005*Math.sin(t*1.3)*(1-seat);
+ root.position.x=.021*w*Math.cos(cycle)+.005*Math.sin(t*1.3)*(1-seat);
  let wave=Math.sin(cycle),lift=Math.cos(cycle),breath=Math.sin(t*2.3)*(1-w)*.02;
  // Anchor the hip using this rig's seated headroom and fold the knees above the sill.
  let bike=car.mesh.userData.two;let seatedHip=bike?.911:car.mesh.userData.belt-.445;
@@ -1271,7 +1397,7 @@ function poseRig(g,index){
  root.position.y=y0/scale*(1-seat)+seatedY*seat;
  cabinFloor.constant=!bike&&seat>.01?5*(1-seat)-(.39+car.level+car.mesh.userData.chassis.position.y)*seat:5;
  turn('Hips',0,.08*wave*w,.035*w*lift);
- turn('Spine',.045+w*run*.22+breath-.1*seat,-.105*w*wave,-.025*lift*w);
+ turn('Spine',.045+w*run*.22+breath-.1*seat+.015*w*Math.sin(cycle*2),-.105*w*wave,-.025*lift*w);
  for(let side of ['Left','Right']){
    let eye=bones[side+'Eye'];if(!eye)continue;
    eye.quaternion.copy(rest[side+'Eye'].local);
@@ -1395,7 +1521,13 @@ function districtDetails(m){
    let b=all.find(b=>x>=b.x0&&x<=b.x1&&z>=b.z0&&z<=b.z1&&inPoly(b.pts,x,z));
    if(fuelStops.some(([n,X,Z])=>n===name&&Math.hypot(x-X,z-Z)<2))continue;
    if(b&&!b.brand&&b.h>=4&&b.pts.some((v,j,p)=>j%2===0&&Math.hypot(v-p[(j+2)%p.length],p[j+1]-p[(j+3)%p.length])>=4))b.brand=name;
-   else storeSigns.push({name,x,z})
+   else{
+    let item={name,x,z};storeSigns.push(item);
+    for(let u=-1;u<=1;u++)for(let v=-1;v<=1;v++){
+      let key=ck(Math.floor(x/CH)+u,Math.floor(z/CH)+v);
+      if(!bizCells.has(key))bizCells.set(key,[]);bizCells.get(key).push(item)
+    }
+   }
  }
  for(let s of sites)if(s.kind==='mall'){
    // Use the closest public road for access even for point-only survey entries.
@@ -1414,7 +1546,7 @@ function plaque(text,w,h,color){
 const pins=[];
 function nearbySigns(x,z){
  if(flat)return;
- let list=storeSigns.filter(a=>Math.abs(a.x-x)<85&&Math.abs(a.z-z)<85).sort((a,b)=>Math.hypot(a.x-x,a.z-z)-Math.hypot(b.x-x,b.z-z)).slice(0,10);
+ let list=storeSigns.filter(a=>!a.signed&&Math.abs(a.x-x)<85&&Math.abs(a.z-z)<85).sort((a,b)=>Math.hypot(a.x-x,a.z-z)-Math.hypot(b.x-x,b.z-z)).slice(0,10);
  for(let i=0;i<Math.max(pins.length,list.length);i++){
    let p=pins[i],a=list[i];
    if(p?.userData.item===a)continue;
@@ -1437,8 +1569,13 @@ function leaveMall(){
 function visit(){
  if(insideMall){let a=insideMall;leaveMall();teleport(a.x,a.z,a.s);return}
  let a=closestMall();if(!a)return;
+ if(lobby&&lobby.mall!==a.s.id){
+   scene.remove(lobby);lobby.traverse(o=>{if(o.isMesh){o.geometry.dispose();if(o.material.map){o.material.map.dispose();o.material.dispose()}}});lobby=null
+ }
  if(!lobby){
-   lobby=new THREE.Group();scene.add(lobby);
+   lobby=new THREE.Group();lobby.mall=a.s.id;scene.add(lobby);
+   let id=a.s.id,accent=[0xb77b56,0x254955,0x704354,0x825333,0x4b665b][id%5];
+   let wood=[0xb58554,0x8d7158,0x674936,0xb99b72][id%4];
    const box=(w,h,d,c,x,y,z)=>hm(new THREE.BoxGeometry(w,h,d),c,x,y,z,lobby);
    for(let i=-4;i<=4;i++)for(let j=-5;j<=5;j++)box(1.99,.12,1.99,(i+j)%2?0x928e87:0x738285,2*i,-.06,2*j);
    box(18,.2,22,0xe2ddcd,0,7,0);
@@ -1449,21 +1586,34 @@ function visit(){
      for(let j=-2;j<=2;j++){
        let z=j*4;
        box(.25,6.8,.29,0xcfa773,k*7.25,3.4,z-1.93);
-       box(.18,1.2,3.74,0x1c3840,k*7.25,3.9,z);
+       box(.18,1.2,3.74,accent,k*7.25,3.9,z);
        for(let h=0;h<3;h++){
-         box(1,.1,3.8,0xb09575,k*8.3,.6+h*.86,z);
+         box(1,.1,3.8,wood,k*8.3,.6+h*.86,z);
          for(let v=-3;v<=3;v++)box(.5,.47,.37,[0xb94629,0xe4b44b,0x527994][(v+j+6+h)%3],k*8.26,.88+h*.86,z+v*.46)
        }
-       let label=plaque(['Fashion','Books','Sports','Lifestyle','Café'][2+j*k],3.4,.68,'#163c48');
+       let label=plaque(['Fashion','Books','Sports','Lifestyle','Café','Electronics','Footwear','Food Court'][(10+j*k+id)%8],3.4,.68,'#163c48');
        label.rotation.y=-k*PI/2;label.position.set(k*7.13,3.9,z);lobby.add(label)
      }
+   }
+   for(let x of [-1,1]){
+     for(let j=0;j<3;j++){
+       let z=(j-1)*(4.5+id%3*.72);
+       box(.48,6.7,.48,wood,x*5.22,3.34,z);
+       box(.62,.21,.62,accent,x*5.22,1.14,z);
+       box(.76,.28,.76,accent,x*5.22,6.46,z);
+       if(id%2)box(10.7,.31,.43,wood,0,6.49,z)
+     }
+     for(let j=0;j<4;j++)box(.11,.09,18,wood,x*(1.08+j*.35),6.83,0)
+   }
+   if(id%3!==1)for(let j=0;j<3;j++){
+     let ring=hm(new THREE.TorusGeometry(1.14+.42*j,.076,8,44),0xffdb86,0,5.05+j*.45,-2,lobby);ring.rotation.x=PI/2
    }
    let exit=plaque('EXIT   /   I',4,.8,'#105f45');exit.rotation.y=PI;exit.position.set(0,3,10.8);lobby.add(exit)
  }
  if(lobby.banner){let o=lobby.banner;lobby.remove(o);o.material.map.dispose();o.material.dispose();o.geometry.dispose()}
  let title=lobby.banner=plaque(a.s.name,11,1.7,'#142f45');title.position.set(0,3.8,-10.5);lobby.add(title);
  lobby.position.set(a.x,160,a.z);lobby.visible=true;insideMall=a;
- document.body.classList.add('indoor');$('visit').textContent='Exit · I';P.mesh.rotation.y=PI;P.x=a.x;P.z=a.z+6;P.level=160;yaw=0;pitch=.08;arrival=null;portrait=false;jumpV=jumpY=0;
+ document.body.classList.add('indoor');$('visit').textContent='Exit · I';P.mesh.rotation.y=PI;P.x=a.x;P.z=a.z+6;P.level=160;updateLoc(P.x,P.z);yaw=0;pitch=.08;arrival=null;portrait=false;jumpV=jumpY=0;
 }
 $('visit').onclick=visit;
 
@@ -1539,7 +1689,7 @@ function buildSite(s,memorial=false){
  const ivory=0xeee1c9,stone=0xb28c68,ink=0x263440,brass=0xda9f44;
  if(memorial&&s.index){
    const palette=[0x80552e,0x49756a,0x875c30,0x736457,0x704537,0x46746d];
-   const metal=palette[s.index%6],style=s.index%5;
+   const metal=palette[s.index%6],style=/Birsa/i.test(s.name)?1:/Bharat Mata/i.test(s.name)?3:/Vivekanand|Patel|Azad/i.test(s.name)?4:s.index%5;
    drum(4.6,4.8,.23,0x57814e,0,.09,0,40);
    for(let k=0;k<3;k++)drum(2.16-k*.28,2.28-k*.28,.24,k%2?brass:stone,0,.33+k*.24,0,16);
    box(2.68,1.95,2.58,0x493533,0,1.9,0);box(2.96,.17,2.82,ivory,0,2.96,0);
@@ -1572,6 +1722,10 @@ function buildSite(s,memorial=false){
       let a=i?-1:1,elbow=[a*.85,(hands[i][1]+5.73)/2-.18,.21];
       rod([a*.45,5.81,0],elbow,.18);rod(elbow,hands[i],.148);
       sphere(.15,.17,.14,metal,...hands[i])
+    }
+    if(/Birsa/i.test(s.name)){
+      for(let j=0;j<4;j++)drum(.44-j*.022,.46-j*.022,.103,0xe3c893,0,6.68+j*.088,0);
+      box(.22,.74,.12,0xe3c893,-.39,6.49,-.14)
     }
     if(style===1){
       rod([-.37,5.85,.69],[1.86,5.85,.27],.045,brass);
@@ -1621,7 +1775,7 @@ function buildSite(s,memorial=false){
    // Preserve the surveyed footprint. Roof details are illustrative.
    let H=s.outline.length?s.h:0;
    if(s.kind==='temple'){
-     let red=0xc54f27;
+     let red=[0xc54f27,0xbb4425,0xc77923,0x9c2528,0xd65b28][s.osm%5];
    if(s.hill){
      // A stylised hill within the road-free area around the mapped shrine.
      drum(20,110,32.4,0x435e38,0,16.2,0,96);
@@ -1646,6 +1800,13 @@ function buildSite(s,memorial=false){
    }
 
      if(!H){box(4,3.5,4,ivory,0,1.75,0);H=3.5;box(1.4,2.5,.2,ink,0,1.25,2)}
+     if(/Jagannath/i.test(s.name)||s.hill||s.osm%4===1){
+       for(let side of [-1,1]){
+         let x=side*(s.hill?4:2.15);
+         for(let n=0;n<6;n++)drum(1.05-.16*n,1.22-.16*n,.47,n%2?red:ivory,x,H+.235+n*.47,0,12);
+         sphere(.22,.36,.22,brass,x,H+3,0)
+       }
+     }
      for(let i=0;i<9;i++)drum(2.4-.25*(i+1),2.55-.25*i,.66,i%2?ivory:red,0,H+.3+i*.66,0,12);
      sphere(.45,.64,.45,brass,0,H+6.2,0);
      drum(.045,.045,3.2,brass,0,H+7.6,0);box(1.9,.87,.065,0xff6212,.95,H+8.7,0);
@@ -1658,7 +1819,13 @@ function buildSite(s,memorial=false){
        box(12,H,D*2,ink,0,H/2,0);
        for(let y=4;y<H;y+=3)box(12.2,.34,D*2+.2,ivory,0,y,0)
      }
-     let tint=[0x245268,0x664235,0x2b4955][s.id%3];
+     let tint=[0x245268,0x664235,0x2b4955,0x263f60,0x874634][s.id%5];
+     let facade=Math.max(8,Math.min(24,s.front*1.28));
+     for(let j=0;j<4+s.id%6;j++){
+       let x=(j/(3+s.id%6)-.5)*facade;
+       box(.23,H,.55,s.id%2?ivory:brass,x,H/2,depth-.44)
+     }
+     for(let y=6;y<H;y+=3.3)box(facade,.3,.86,tint,0,y,depth-.28);
      for(let j=-4;j<=4;j++){
        box(1.18,Math.min(H,7),.16,tint,j*1.22,Math.min(H,7)/2,depth);
        box(.055,Math.min(H,7),.22,brass,j*1.22-.58,Math.min(H,7)/2,depth+.08)
@@ -1984,7 +2151,7 @@ function traffic(x,z,now){
   if(d>90){q.caught=false;q.notice=0;q.flashUntil=0}
   if(d<dist&&d<85&&q.arms.length){focus=q;dist=d}
  }
- let hud=$('signalHud');hud.hidden=!focus;
+ let hud=$('signalHud');hud.hidden=!focus||!!insideMall;
  if(!focus)return;
  let q=focus,dx=x-q.x,dz=z-q.z;
  let arm=q.arms.reduce((a,b)=>dx*b.dx+dz*b.dz>dx*a.dx+dz*a.dz?b:a);
@@ -2374,7 +2541,7 @@ function drawStreet(px,pz){
   for(var i=ci-1;i<=ci+1;i++)for(var j=cj-1;j<=cj+1;j++){
     var key=ck(i,j);
     g.fillStyle='#384255';
-    (bmap.get(key)||[]).forEach(function(b){polygon(b.pts);});
+    buildingsAt(i,j).forEach(function(b){polygon(b.pts);});
     (segs.get(key)||[]).forEach(function(r){
       g.strokeStyle=r.ring?'#398aa5':'#626a7d';g.lineWidth=ROADW[r.cls]||6;
       g.beginPath();g.moveTo(r.x1,r.z1);g.lineTo(r.x2,r.z2);g.stroke();
@@ -2496,7 +2663,7 @@ function drawBigBase(){
     bg.fillStyle='#cfc7bc';
     for(let i=Math.floor(bmOx/CH)-1;i<=Math.ceil((bmOx+2200)/CH);i++)
       for(let j=Math.floor(bmOz/CH)-1;j<=Math.ceil((bmOz+2200)/CH);j++)
-        for(let b of bmap.get(ck(i,j))||[]){traceMap(b.pts);bg.fill()}
+        for(let b of buildingsAt(i,j)){traceMap(b.pts);bg.fill()}
   }
   if(!MAP.demo){traceMap(airportArea);bg.fillStyle='#434463';bg.fill()}
   waterPolys.forEach(function(wp){bg.fillStyle='#2d78b8';bg.beginPath();for(var i=0;i<wp.p.length;i+=2){var x=(wp.p[i]-bmOx)*bmScale,y=(wp.p[i+1]-bmOz)*bmScale;if(i===0)bg.moveTo(x,y);else bg.lineTo(x,y);}bg.fill();});
@@ -2629,6 +2796,7 @@ function updateLoc(x,z){
    for(let [n,X,Z] of localNames){let d=Math.hypot(X-x,Z-z);if(d<nearest){zone=n;nearest=d}}
   }
   if(nearby(x,z).some(r=>r.ring&&distanceTo(r,x,z)<10))zone='Ring Road';
+  if(road?.streetName&&road.d<road.width/2+3)zone=road.streetName;
   $('zone').textContent=zone==='Ranchi'?'Ranchi · Jharkhand':zone+' · Ranchi';
   locEl.textContent=bd<110?best.name:road?(road.width>=12?'Main road':road.width>=9?'City road':'Local street'):'Off road';
   if(!best)return;
@@ -2770,8 +2938,17 @@ ground.position.set(tx,-0.02,tz);
 requestAnimationFrame(frame);
 
 /* ================= boot ================= */
-loadMap().then(function(m){
-  applyPlan(m);prepare(m);loadSurvey(m);addFillBuildings(m);reserveSites(m);districtDetails(m);pumps(m);roadGuides(m);squares.forEach(installSignals);setupPlaces();
+Promise.all([loadMap(),loadBlocks().catch(e=>{blocks.clear();console.warn(e)})]).then(function([m]){
+  if(m.demo)blocks.clear();
+  if(!m.demo){
+    // The OSM snapshot includes mapped service lanes passing through 23 footprints.
+    for(let [i,p] of Object.entries({"1538": [-7599.9, -3621.5, -7613.4, -3574.4, -7605.4, -3571.4, -7616.9, -3549.5, -7598.2, -3539.2, -7594.7, -3545.2, -7476.2, -3416.6, -7458.3, -3440.2, -7561.0, -3548.8, -7563.1, -3554.3, -7559.7, -3569.7, -7535.4, -3684.6, -7587.7, -3697.7, -7598.5, -3647.7, -7722.1, -3680.7, -7724.0, -3671.4, -7602.8, -3638.5, -7602.5, -3638.4, -7587.2, -3632.5, -7586.4, -3632.0, -7578.0, -3625.4, -7577.3, -3624.7, -7568.5, -3611.9, -7568.3, -3611.5, -7560.3, -3595.4, -7560.0, -3594.5, -7558.1, -3584.4, -7558.0, -3583.4, -7559.6, -3571.0, -7559.7, -3570.6, -7563.8, -3553.2, -7563.8, -3549.6, -7562.5, -3547.4, -7557.0, -3541.4, -7557.0, -3541.4, -7465.3, -3442.6, -7464.4, -3440.3, -7465.5, -3438.0, -7467.8, -3437.1, -7470.1, -3438.2, -7561.8, -3537.0, -7567.6, -3543.2, -7568.0, -3543.8, -7569.9, -3547.1, -7570.4, -3548.7, -7570.4, -3553.6, -7570.3, -3554.4, -7566.1, -3572.0, -7564.6, -3583.7, -7566.3, -3592.8, -7574.0, -3608.3, -7582.4, -3620.5, -7590.0, -3626.5, -7604.7, -3632.2, -7725.3, -3665.0, -7727.6, -3654.0], "1031": [-1602.2, 5293.8, -1584.6, 5294.0, -1584.9, 5285.7, -1602.0, 5282.6], "908": [-289.1, 4048.5, -277.4, 4041.9, -280.0, 4037.4, -280.2, 4037.5, -291.7, 4044.0], "154": [7857.2, -3714.6, 7857.6, -3718.0, 7879.5, -3716.5, 7881.2, -3733.6, 7858.8, -3735.1, 7859.3, -3740.0, 7858.4, -3740.1, 7858.4, -3740.1, 7855.7, -3714.7], "942": [-248.6, 3576.7, -241.2, 3575.8, -243.8, 3555.8, -244.9, 3556.4, -247.4, 3555.8, -248.6, 3553.7, -248.7, 3553.6, -251.5, 3554.0], "1198": [-501.0, -4471.0, -502.2, -4467.4, -489.4, -4464.2, -488.7, -4467.2], "1200": [-270.2, -3649.1, -256.5, -3645.0, -254.5, -3656.4, -254.7, -3656.4, -268.1, -3659.7], "434": [7147.3, 2492.9, 7305.0, 2532.7, 7343.0, 2452.3, 7339.5, 2442.5, 7318.8, 2434.3, 7316.9, 2440.8, 7316.8, 2441.0, 7326.7, 2443.6, 7328.3, 2444.6, 7329.6, 2446.0, 7330.3, 2447.2, 7331.0, 2449.3, 7331.2, 2450.1, 7331.4, 2453.4, 7331.4, 2454.0, 7330.0, 2465.5, 7329.9, 2465.9, 7327.8, 2473.9, 7327.6, 2474.4, 7324.6, 2481.2, 7324.6, 2481.3, 7312.7, 2506.4, 7310.8, 2508.1, 7308.3, 2508.0, 7306.6, 2506.1, 7306.7, 2503.6, 7318.6, 2478.5, 7321.5, 2472.0, 7323.5, 2464.5, 7324.8, 2453.5, 7324.7, 2450.9, 7324.3, 2449.9, 7324.1, 2449.7, 7312.0, 2446.5, 7308.7, 2445.7, 7302.0, 2444.2, 7301.8, 2444.2, 7262.4, 2433.3, 7254.9, 2431.7, 7251.6, 2431.7, 7249.7, 2432.3, 7248.9, 2433.0, 7248.2, 2434.6, 7239.1, 2470.4, 7238.9, 2470.9, 7236.7, 2476.1, 7236.0, 2477.2, 7233.4, 2479.7, 7231.4, 2480.6, 7228.8, 2480.8, 7228.2, 2480.8, 7223.4, 2480.3, 7222.8, 2480.2, 7188.6, 2470.9, 7186.7, 2469.3, 7186.3, 2466.8, 7187.9, 2464.9, 7190.4, 2464.5, 7224.3, 2473.8, 7228.5, 2474.2, 7229.7, 2474.1, 7230.9, 2472.9, 7232.8, 2468.6, 7241.9, 2432.7, 7242.1, 2432.2, 7243.2, 2429.7, 7244.1, 2428.5, 7246.0, 2426.9, 7247.1, 2426.3, 7250.1, 2425.3, 7251.1, 2425.1, 7255.2, 2425.1, 7255.9, 2425.2, 7263.9, 2426.9, 7264.1, 2426.9, 7303.5, 2437.8, 7310.1, 2439.3, 7310.2, 2439.3, 7310.4, 2439.4, 7310.5, 2439.1, 7310.6, 2439.0, 7312.7, 2431.9, 7262.0, 2411.8, 7170.6, 2385.9], "1332": [1199.8, -3637.8, 1199.7, -3633.9, 1208.5, -3632.8, 1213.9, -3632.8, 1217.8, -3631.4, 1221.2, -3641.2, 1224.6, -3655.8, 1225.8, -3657.7, 1229.9, -3660.8, 1230.5, -3661.2, 1232.4, -3662.0, 1232.4, -3662.1, 1234.7, -3667.2, 1230.5, -3668.6, 1232.5, -3677.5, 1232.4, -3677.8, 1232.2, -3679.7, 1234.2, -3689.6, 1234.6, -3690.7, 1236.1, -3693.2, 1236.9, -3696.8, 1215.4, -3700.9], "961": [7581.0, -4051.6, 7598.9, -4043.7, 7606.0, -4058.0, 7588.1, -4065.8], "458": [759.2, -7452.7, 776.2, -7534.0, 760.3, -7547.0, 676.4, -7543.4, 676.2, -7542.4, 672.9, -7513.9, 671.6, -7499.3, 671.5, -7499.1, 671.5, -7499.1, 671.5, -7499.1, 671.5, -7499.1, 668.1, -7471.4], "1240": [-486.6, -4158.2, -477.0, -4156.1, -473.5, -4174.1, -483.8, -4176.1], "857": [-2342.1, 5209.4, -2342.1, 5213.6, -2343.1, 5354.3, -2343.1, 5356.1, -2312.0, 5356.3, -2312.3, 5408.8, -2312.3, 5413.3, -2312.4, 5416.7, -2208.0, 5417.4, -2206.8, 5230.9, -2207.6, 5230.7, -2209.6, 5229.2, -2210.0, 5226.7, -2208.5, 5224.7, -2206.8, 5224.4, -2206.7, 5210.3], "986": [-498.5, 2386.1, -498.1, 2386.0, -491.0, 2382.9, -495.4, 2374.6, -502.6, 2378.4], "987": [-448.5, 2331.5, -446.5, 2346.8, -440.0, 2345.9, -442.1, 2330.8, -442.1, 2330.7], "988": [-409.8, 2416.3, -398.5, 2409.5, -403.2, 2401.8, -404.0, 2402.0, -404.0, 2402.0, -404.0, 2402.0, -413.7, 2405.1, -415.8, 2405.1, -417.4, 2403.9], "993": [3221.3, -2035.5, 3225.3, -2033.3, 3228.6, -2038.8, 3230.6, -2040.3, 3233.1, -2039.9, 3233.3, -2039.6, 3234.4, -2041.2, 3227.5, -2045.2], "867": [-322.8, 3957.2, -363.2, 3882.3, -376.3, 3856.8, -390.5, 3827.2, -410.5, 3775.2, -430.8, 3710.4, -444.9, 3644.2, -464.8, 3528.0, -472.1, 3477.4, -478.7, 3426.3, -491.1, 3426.9, -477.4, 3530.3, -458.3, 3648.8, -445.1, 3712.3, -424.5, 3778.8, -402.4, 3833.2, -374.6, 3891.5, -294.2, 4034.8, -282.4, 4028.1], "997": [3211.9, -2012.7, 3212.0, -2012.8, 3212.0, -2012.8, 3217.7, -2021.4, 3223.0, -2029.6, 3218.9, -2031.6, 3208.6, -2014.6], "873": [489.9, -3354.7, 494.8, -3372.3, 485.3, -3374.9, 485.2, -3374.7, 479.3, -3357.6], "1142": [819.6, -6810.6, 815.7, -6807.4, 814.5, -6795.3, 814.7, -6795.2, 825.3, -6794.0, 825.6, -6793.9, 829.1, -6793.1, 833.1, -6795.4, 838.1, -6800.3, 835.2, -6806.7], "1143": [796.3, -6814.2, 792.4, -6811.0, 791.2, -6798.1, 801.8, -6797.6, 802.2, -6797.5, 806.1, -6796.8, 809.8, -6798.9, 814.8, -6803.9, 811.9, -6810.3], "123": [1544.7, 2988.7, 1586.4, 3025.1, 1620.1, 3054.5, 1625.3, 3048.7, 1677.2, 2989.9, 1653.8, 2969.4, 1662.0, 2960.1, 1614.9, 2920.4, 1614.8, 2920.4, 1607.0, 2929.2, 1576.8, 2902.9, 1526.3, 2960.1, 1522.3, 2964.6, 1528.3, 2969.9, 1526.0, 2972.4]}))if(m.buildings[i])m.buildings[i][1]=p;
+    m.buildings=m.buildings.filter(b=>b[1].length>=6);
+    for(let [name,x,z,angle] of m.labels)
+      if(angle!=null&&/^(Birsa|Vivekanand|Sujata|Anandpuri|Ganesh Narayan Sabu|Baghan|Jagarnath Pur) Chowk$/i.test(name))
+        m.junctions.push([name,x,z])
+  }
+  applyPlan(m);prepare(m);loadSurvey(m);if(!blocks.size)addFillBuildings(m);reserveSites(m);districtDetails(m);pumps(m);roadGuides(m);squares.forEach(installSignals);setupPlaces();
   if(!m.demo&&!flat){
     sites.forEach(s=>buildSite(s));
     for(let q of squares)buildSite(q.statue,true)
@@ -2781,6 +2958,7 @@ loadMap().then(function(m){
   P.x=spawn.x;P.z=spawn.z;P.mesh.position.set(P.x,0,P.z);
   updateChunks(spawn.x,spawn.z,200);
   if(m.demo)$('demo').hidden=false;
+  else if(!blocks.size){$('demo').hidden=false;$('demo').textContent='Building download unavailable · simplified neighbourhoods'}
   $('play').disabled=false;$('play').textContent=flat?'Start · 2D':'Start';
   net.connect();setNet();
   window.__rw={squares,sites,deck,blockVehicle,actors:actors,P:P,car:car,others:others,net:net,teleport:teleport,begin:begin,get mode(){return mode;},map:function(){return MAP;},chunks:chunks};
