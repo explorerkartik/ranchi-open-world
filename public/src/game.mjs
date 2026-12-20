@@ -573,6 +573,10 @@ function prepare(m) {
       for (let a of [p.slice(0, 2), p.slice(-2)]) ends.set(a.join(), 1 + (ends.get(a.join()) || 0));
     }
   const wayNames = m.demo ? {} : streetNames(roadNames);
+  if(!m.demo) {
+    wayNames[3453]='खादगढ़ा रोड';
+    wayNames[3459]='Mount Motor Road';
+  }
   m.roads.forEach(function (r, ri) {
     var cls = r[0],
       ring = r[1],
@@ -2137,6 +2141,39 @@ var BEACON = {
 // Survey points identify businesses. Sign a building only when its polygon contains the point.
 // Index into the bundled 2026-12-18 label snapshot.
 
+// Board normals point towards traffic coming from Hanuman Mandir.
+function ratuWayfinding(m) {
+  if (m.demo) return;
+  const grave=m.labels.find(p=>/^Qabristan$/i.test(p[0]));
+  for(const p of m.labels) if(p[0]==='Mount Motor Gali') p[0]='Mount Motor Road';
+  if(grave) grave[0]='क़ब्रिस्तान';
+  if(flat)return;
+  function board(name,x,z,angle,y=2.95,w=4.4) {
+    const g=new THREE.Group();
+    g.position.set(x,0,z);
+    g.rotation.y=angle;
+    g.name=name;
+    for(const side of [-1,1]) hm(new THREE.BoxGeometry(.09,y,.09),0x606971,side*w*.36,y/2,0,g);
+    const face=plaque(name,w,1.02,'#075940');
+    face.position.set(0,y,.07);
+    face.material.side=THREE.FrontSide;
+    g.add(face);
+    scene.add(g);
+    landmarks.push(g);
+  }
+  if(grave) board('क़ब्रिस्तान',grave[1],-3932,2.35);
+  // Right verge just before way 3459. Keep both supports off the carriageway.
+  board('Mount Motor Road →',-297,-4009,1.14,3.15);
+  // In the central strip, between consecutive flyover supports.
+  let best, score=Infinity;
+  for(const group of segs.values())for(const s of group){
+    if(s.y1==null || Math.min(s.y1,s.y2)<3.8)continue;
+    const d=Math.hypot(s.x1+182,s.z1+3965);
+    if(d<score){score=d;best=s;}
+  }
+  if(best && score<50) board('← खादगढ़ा रोड',best.x1,best.z1,1.97,3.2,3.3);
+  else board('← खादगढ़ा रोड',-187,-3946,1.97);
+}
 function pumps(m) {
   if (m.demo) return;
   for (let [name, x, z] of fuelStops) {
@@ -6105,6 +6142,7 @@ Promise.all([
     applyPlan(m);
     if (!m.demo) m.roads = combineRoads(m.roads, roadNames);
     prepare(m);
+    ratuWayfinding(m);
     loadSurvey(m);
     if (!m.demo) addStreetLabels(localNames, segs);
     if (!blocks.size) addFillBuildings(m);
