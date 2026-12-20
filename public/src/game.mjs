@@ -390,6 +390,62 @@ async function loadBlocks() {
     p += n;
   }
 }
+// Clip only the street-facing part of a footprint. The same vertices drive collisions.
+function roadSetback(points) {
+  let p=points;
+  const roads=new Set();
+  // Keep the shop row and the temple approach free of duplicate footprints.
+  const row={x1:-365,z1:-4023.5,x2:-393,z2:-4029.7};
+  const steps={x1:201.7,z1:-3605.5,x2:112.3,z2:-3459.7};
+  for(let k=0;k<p.length;k+=2) {
+    if(distanceTo(row,p[k],p[k+1])<4 || distanceTo(steps,p[k],p[k+1])<3.1)return [];
+  }
+  if(inPoly(p,-380,-4026.8))return [];
+  for(let i=0;i<p.length;i+=2) {
+    const j=(i+2)%p.length, count=Math.max(1,Math.ceil(Math.hypot(p[i]-p[j],p[i+1]-p[j+1])/8));
+    for(let k=0;k<count;k++){
+      const x=p[i]+(p[j]-p[i])*k/count,z=p[i+1]+(p[j+1]-p[i+1])*k/count;
+      for(const r of nearby(x,z))if(r.y1==null && distanceTo(r,x,z)<r.width/2+3.3)roads.add(r);
+    }
+  }
+  for(const r of roads) {
+    const L=Math.hypot(r.x2-r.x1,r.z2-r.z1);
+    if(L<.01)continue;
+    const dx=(r.x2-r.x1)/L,dz=(r.z2-r.z1)/L;
+    let cx=0,cz=0;
+    for(let i=0;i<p.length;i+=2){cx+=p[i];cz+=p[i+1];}
+    cx*=2/p.length;cz*=2/p.length;
+    const t=clamp((cx-r.x1)*dx+(cz-r.z1)*dz,0,L);
+    const X=r.x1+dx*t,Z=r.z1+dz*t,d=Math.hypot(cx-X,cz-Z);
+    if(d<.001)return [];
+    const clearance=r.width/2+(r.serviceSide?1:2.95);
+    const f=i=>((p[i]-X)*(cx-X)+(p[i+1]-Z)*(cz-Z))/d-clearance;
+    const out=[];
+    for(let i=0;i<p.length;i+=2){
+      const j=(i+2)%p.length,a=f(i),b=f(j);
+      if(a>=0)out.push(p[i],p[i+1]);
+      if((a>=0)!==(b>=0))out.push(p[i]+(p[j]-p[i])*a/(a-b),p[i+1]+(p[j+1]-p[i+1])*a/(a-b));
+    }
+    if(out.length<6)return [];
+    p=out;
+  }
+  return p;
+}
+function markFlyoverSides(){
+  for(const group of segs.values())for(const s of group){
+    if(s.y1!=null || s.ring)continue;
+    const x=(s.x1+s.x2)/2,z=(s.z1+s.z2)/2;
+    const dx=s.x2-s.x1,dz=s.z2-s.z1,L=Math.hypot(dx,dz);
+    for(const r of nearby(x,z)){
+      if(r.y1==null || r.ring || Math.min(r.y1,r.y2)<1.5)continue;
+      const X=r.x2-r.x1,Z=r.z2-r.z1;
+      if(Math.abs(dx*X+dz*Z)<.93*L*Math.hypot(X,Z) || distanceTo(r,x,z)>17)continue;
+      s.serviceSide=Math.sign((r.x1-x)*(-dz)+(r.z1-z)*dx)||1;
+      r.pillarStrip=true;
+      break;
+    }
+  }
+}
 function buildingsAt(i, j) {
   const k = ck(i, j),
     v = blocks.get(k),
@@ -426,7 +482,10 @@ function buildingsAt(i, j) {
       z1 = Math.max(z, z1);
     }
     const height = heights?.[sample++] / 2;
-    pts = contourFixes[k + ',' + start] || pts;
+    pts = roadSetback(contourFixes[k + ',' + start] || pts);
+    if (!pts.length) continue;
+    const xs=pts.filter((_,i)=>!(i%2)), zs=pts.filter((_,i)=>i%2);
+    x0=Math.min(...xs); x1=Math.max(...xs); z0=Math.min(...zs); z1=Math.max(...zs);
     if (squares.some((q) => Math.hypot(q.x - clamp(q.x, x0, x1), q.z - clamp(q.z, z0, z1)) < q.radius + 6))
       continue;
     let seed = Math.abs(Math.floor(x0 * 337 + z0 * 159)),
@@ -470,7 +529,7 @@ var CH = 250,
   bmap = new Map(),
   waterPolys = [],
   bounds = { x0: 1e9, x1: -1e9, z0: 1e9, z1: -1e9 };
-var ROADW = streetWidths,
+var ROADW = streetWidths.map((w,i)=>i<=2 ? Math.max(15.5,w) : w),
   ROADY = [0.05, 0.045, 0.04, 0.035, 0.03];
 var ROADC = [
   [0.272, 0.272, 0.275],
@@ -631,14 +690,14 @@ function prepare(m) {
         }
         if (len < 0.01) continue;
         let segment = {
-          way: ri, streetName: wayNames[ri],
+          templeLane: !m.demo && ri===991, way: ri, streetName: wayNames[ri],
           x1: sx,
           z1: sz,
           x2: ex,
           z2: ez,
           cls,
           ring,
-          width: ring ? 10 : ROADW[cls]
+          width: !m.demo && ri===18704 ? 10 : ring ? 10 : ROADW[cls]
         };
         if (!m.demo && ri === 61 && (sz + ez)/2 < -2999.7) {
           segment.plaza = true;
@@ -749,9 +808,12 @@ function prepare(m) {
     bounds.z0 = -300;
     bounds.z1 = 300;
   }
+  markFlyoverSides();
   var br = mulberry(9);
   m.buildings.forEach(function (b) {
-    var p = b[1],
+    const adjusted = roadSetback(b[1]);
+    if (!adjusted.length) return;
+    var p = adjusted,
       cx = 0,
       cz = 0,
       n = p.length / 2,
@@ -877,7 +939,7 @@ function addFillBuildings(m) {
           if (taken(x0, xe, z0, ze)) continue;
           if (
             inWater(bx, bz) ||
-            nearby(bx, bz).some((r) => distanceTo(r, bx, bz) < Math.hypot(hw, hd) + r.width * 0.5)
+            nearby(bx, bz).some((r) => distanceTo(r, bx, bz) < Math.hypot(hw, hd) + r.width * 0.5 + 2.8)
           )
             continue;
           var nr = nearestRoad(bx, bz, sb + 2);
@@ -1031,34 +1093,39 @@ function quadStrip(pos, col, nor, x1, z1, x2, z2, w, y, c) {
   }
 }
 const medianCache = new WeakMap();
+function pillarRuns(s) {
+  if(!s.groundRuns) {
+    const road={...s,cls:1,width:10,y1:null,y2:null,ring:0};
+    s.groundRuns=medianRuns(road,squares,nearby,distanceTo);
+  }
+  return s.groundRuns;
+}
 function roadRuns(s) {
+  // Bundled map way 247 links the Shaheed approach to Ratu Road by SBI.
+  if (s.way === 247 || s.serviceSide) return [];
   if (!medianCache.has(s)) medianCache.set(s, medianRuns(s, squares, nearby, distanceTo));
   return medianCache.get(s);
 }
 
-// One shared cutout pattern per city, with solid 3D posts and rails.
-// The two rings and narrow central picket repeat every 16 cm.
-let ironMaterial;
-function ironPanels(positions, uvs) {
-  if (!ironMaterial) {
-    const map = canvasTex(64, 320, c => {
-      c.lineWidth = 7;
-      c.strokeStyle = '#525960';
-      c.fillStyle = '#747b80';
-      c.fillRect(29, 64, 6, 192);
-      for (const y of [32,288]) {
-        c.beginPath();
-        c.arc(32,y,29,0,Math.PI*2);
-        c.stroke();
-        c.fillRect(0,y===32?60:254,64,6);
-      }
-    });
-    ironMaterial = new THREE.MeshBasicMaterial({map, side:THREE.DoubleSide, alphaTest:0.35});
+// One shared turned steel profile, instanced once per rod and post.
+let ironProfile, ironMaterial;
+function ironPanels(rods) {
+  if (!ironProfile) {
+    const outline = [
+      [.023,0],[.023,.81],[.036,.81],[.036,.86],[.029,.86],
+      [.029,.93],[.061,.93],[.061,.967],[.055,.967],
+      [.055,.982],[.051,1.003],[.039,1.024],[.021,1.038],[0,1.043]
+    ];
+    ironProfile = new THREE.LatheGeometry(outline.map(([x,y])=>new THREE.Vector2(x,y)),8);
+    ironMaterial = new THREE.MeshPhongMaterial({color:0x596775,specular:0xbac6cd,shininess:32});
   }
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
-  geometry.setAttribute('uv',new THREE.Float32BufferAttribute(uvs,2));
-  const mesh = new THREE.Mesh(geometry, ironMaterial);
+  const mesh = new THREE.InstancedMesh(ironProfile,ironMaterial,rods.length);
+  const matrix = new THREE.Matrix4();
+  rods.forEach(([x,y,z,scale],i)=>{
+    matrix.makeScale(scale,scale > 1 ? 1.09 : 1,scale);
+    matrix.setPosition(x,y,z);
+    mesh.setMatrixAt(i,matrix);
+  });
   mesh.name = 'Bariatu ironwork';
   return mesh;
 }
@@ -1066,7 +1133,7 @@ function ironPanels(positions, uvs) {
 function buildRoads(i, j, details = true) {
   var l = segs.get(ck(i, j));
   if (!l) return null;
-  const panelsPos = [], panelsUV = [];
+  const rods = [];
   var pos = [],
     col = [],
     nor = [];
@@ -1092,9 +1159,9 @@ function buildRoads(i, j, details = true) {
   const white = [0.93, 0.91, 0.81],
     black = [0.09, 0.1, 0.12],
     gold = [1, 0.68, 0.14];
-  function divider(s,h,point,strip) {
+  function divider(s,h,point,strip,runs=roadRuns(s)) {
     const width = s.width;
-    for (const {a,b} of roadRuns(s)) {
+    for (const {a,b} of runs) {
       function block(start,end,half,low,high,color,top=color) {
         for (const k of [-half,half]) strip(start,end,k,k,h+low,h+high,color);
         for (const t of [start,end]) strip(t,t,-half,half,h+low,h+high,color);
@@ -1118,15 +1185,18 @@ function buildRoads(i, j, details = true) {
       const panels = Math.ceil((b-a)/3.2);
       for (let k=0; k<=panels; k++) {
         const t = a+0.08+(b-a-0.16)*k/panels;
-        block(t-0.055,t+0.055,0.055,0.29,1.29,steel,cap);
+        block(t-0.065,t+0.065,0.065,0.29,1.37,steel,cap);
+        rods.push([...point(t,0,h+0.43),1.85]);
         block(t-0.08,t+0.08,0.08,0.29,0.4,cap);
-        block(t-0.07,t+0.07,0.07,1.24,1.29,cap);
+        block(t-0.09,t+0.09,0.09,1.32,1.38,cap);
       }
-      for (const y of [0.39,1.24]) block(a,b,0.036,y,y+0.05,steel,cap);
-      const repeats = Math.max(1,Math.round((b-a)/0.16));
-      for (const [u,v] of [[0,0],[1,0],[1,1],[0,0],[1,1],[0,1]]) {
-        panelsPos.push(...point(u?b:a,0,h+0.44+0.8*v));
-        panelsUV.push(u*repeats,v);
+      for (const y of [0.39,1.24]) block(a,b,0.046,y,y+0.075,steel,cap);
+      const span = (b-a-0.16)/panels;
+      const spaces = Math.max(1,Math.round(span/0.23));
+      for (let k=0;k<panels;k++) {
+        for (let j=1;j<spaces;j++) {
+          rods.push([...point(a+0.08+span*(k+j/spaces),0,h+0.43),1]);
+        }
       }
     }
   }
@@ -1167,6 +1237,22 @@ function buildRoads(i, j, details = true) {
         band(k * (w - 0.55), k * (w - 0.4), 0.02, 0.02, white);
         band(k * w, k * w, -0.55, 0.77, [0.48, 0.48, 0.46]);
         band(k * w, k * (w - 0.25), 0.77, 0.77, gold);
+      }
+      if (s.pillarStrip && Math.min(y,Y)>3) {
+        const ground=(t,w,H)=>edge(t/L,w,H-y-(Y-y)*t/L);
+        const surface=(a,b,w,v,lo,hi,color)=>{
+          const A=ground(a,w,lo),B=ground(b,w,lo),C=ground(b,v,hi),D=ground(a,v,hi);
+          face(A,B,C,color);face(A,C,D,color);
+        };
+        for(const sign of [-1,1])surface(0,L,sign*1.6,sign*9,.024,.024,c);
+        for(const {a,b} of pillarRuns(s)){
+          surface(a,b,-1.57,1.57,.072,.072,[.13,.34,.09]);
+          for(const side of [-1,1]){
+            const k=side*1.55;
+            divider({width:0,y1:0},.04,(t,w,H)=>ground(t,w+k,H),
+              (a,b,w,v,lo,hi,col)=>surface(a,b,w+k,v+k,lo,hi,col),[{a,b}]);
+          }
+        }
       }
       if (L > 14 && Math.min(y, Y) > 3) {
         let a = edge(0.5, 0, -0.12);
@@ -1220,18 +1306,14 @@ function buildRoads(i, j, details = true) {
       face(A, B, C, c);
       face(A, C, D, c);
     }
-    // Keep paved shoulders continuous into the drain covers.
-    if (s.cls !== 4)
-      for (let side of [-1, 1])
-        strip(0, d, side * (width / 2 + 0.73), side * (width / 2 + 1.85), 0.015, 0.015, [0.45, 0.41, 0.36]);
     let junction = squares.find((q) => distanceTo(s, q.x, q.z) < q.radius + 16);
-    if (details && !junction && s.cls !== 4 && d > 16) {
+    if (details && !junction && s.way!==18704 && s.cls !== 4 && d > 16) {
       // Tapered street lamps and roadside planting, batched with the road.
       for (let side of [-1, 1]) {
         let t = d * (side === 1 ? 0.29 : 0.75),
-          e = side * (width / 2 + 1.22),
+          e = side * (width / 2 + 2.46),
           [X, _, Z] = point(t, e, 0);
-        if (paved(X, Z) || inWater(X, Z)) continue;
+        if (side===s.serviceSide || paved(X, Z) || inWater(X, Z)) continue;
         function band(y, Y, r, R, color, shift = 0, top = shift) {
           for (let k = 0; k < 7; k++) {
             function v(n, H, r, S) {
@@ -1262,19 +1344,30 @@ function buildRoads(i, j, details = true) {
         }
       }
     }
-    if (details)
+    // The Sukhdev Nagar cross-link is a flush paved opening below the flyover.
+    if (s.way!==18704 && (details || s.templeLane))
       for (let a = 0; a < d; a += 2) {
         let b = Math.min(a + 2, d);
         if (b - a < 0.07) continue;
         for (let side of [-1, 1]) {
+          if(side===s.serviceSide) continue;
           let e = side * (width / 2 + 0.02),
-            f = e + side * 0.75,
+            f = e + side * 0.55,
             [x, _, z] = point((a + b) / 2, e, h);
           if (junction && Math.hypot(x - junction.x, z - junction.z) < junction.radius + 8) continue;
           if (paved(x + side * -dz * 0.32, z + side * dx * 0.32)) continue;
           strip(a, b, e, f, h + 0.055, h + 0.055, [0.13, 0.145, 0.16]);
           strip(a, b, e, e, h, h + 0.119, [0.44, 0.45, 0.42]);
           strip(a, b - 0.04, e, f, h + 0.119, h + 0.119, a % 4 ? [0.51, 0.53, 0.49] : [0.58, 0.57, 0.54]);
+          if(s.cls!==4 || s.templeLane){
+            const back=f+side*2;
+            strip(a,b,f,back,h+.12,h+.12,[.35,.31,.28]);
+            for(let j=0;j<2;j++){
+              const t=f+j*side;
+              strip(a,b-.025,t,t+.98*side,h+.125,h+.125,(a/2+j)%2?[.65,.56,.44]:[.59,.5,.39]);
+            }
+            strip(a,b,back,back,h,h+.125,[.4,.39,.36]);
+          }
           if (a % 6 === 0)
             for (let k = 0; k < 4; k++)
               strip(
@@ -1288,11 +1381,15 @@ function buildRoads(i, j, details = true) {
               );
         }
       }
-    if (!isMajorRoad(s.cls) && !junction && !s.circle) {
+    if (s.way!==18704 && (!isMajorRoad(s.cls) || s.serviceSide || s.way===247) && !junction && !s.circle) {
       for (const side of [-1,1]) {
         const edge = side*(width/2-0.26);
         strip(0,d,edge,edge+side*0.15,h+0.012,h+0.012,white);
       }
+    }
+    if (s.way===18704) {
+      strip(0,d,-5,5,.061,.061,c);
+      for(let a=.4;a<d-.5;a+=1) strip(a,a+.46,1.6,4.55,.068,.068,white);
     }
     if (s.plaza && !junction) {
       for (let w of [-3.5,3.5]) for (let a=0;a<d;a+=8)
@@ -1325,7 +1422,7 @@ function buildRoads(i, j, details = true) {
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   g.computeVertexNormals();
   let road = new THREE.Mesh(g, roadMat);
-  if (panelsPos.length) road.add(ironPanels(panelsPos, panelsUV));
+  if (rods.length) road.add(ironPanels(rods));
   road.receiveShadow = true;
   return road;
 }
@@ -1398,6 +1495,7 @@ function buildBuildings(i, j) {
         }
       }
     }
+    if(b.metro) shop=0;
     for (var a = 0; a < n; a++) {
       var c = (a + 1) % n,
         x1 = p[a * 2],
@@ -1486,7 +1584,7 @@ function buildBuildings(i, j) {
           tx = (id % 4) * 0.25,
           ty = 0.75 - (id >> 2) * 0.25;
         if (b.brand) {
-          let o = plaque(b.brand, w, 0.86, seed % 2 ? '#772d23' : '#104442');
+          let o = raisedLetters(b.brand, w, .88);
           o.position.set(...point(len / 2, 3.36, 0.12));
           o.rotation.y = Math.atan2(sign * dz, -sign * dx);
           signs.push(o);
@@ -1598,17 +1696,18 @@ var chunks = new Map(),
   lastScan = 0;
 function disposeMesh(m) {
   if (m.userData.sign) {
+    if(m.isInstancedMesh)m.dispose();
     m.material.map.dispose();
     m.material.dispose();
   }
   scene.remove(m);
-  for (const child of m.children) if (child.name === "Bariatu ironwork") child.geometry.dispose();
+  for (const child of m.children) if (child.name === "Bariatu ironwork") child.dispose();
   m.geometry.dispose();
 }
 function updateChunks(px, pz, budget) {
   if (flat) return;
   for (let g of landmarks)
-    g.visible = !insideMall && Math.hypot(g.position.x - px, g.position.z - pz) < (compact ? 420 : 750);
+    g.visible = !insideMall && Math.hypot(g.position.x - px, g.position.z - pz) < (g.userData.summit ? 850 : compact ? 420 : 750);
   var ci = Math.floor(px / CH),
     cj = Math.floor(pz / CH),
     todo = [];
@@ -1699,6 +1798,10 @@ function collideBoxes(x, z, rad, out, level = 0) {
 }
 function collideMedian(x,z,rad,out,level) {
   for (const road of nearby(x,z)) {
+    if(road.pillarStrip && level<=.85 && Math.min(road.y1,road.y2)>3){
+      const hit=medianContact(road,pillarRuns(road),x,z,rad+1.55);
+      if(hit){[x,z]=hit;out.hit=true;}
+    }
     if (distanceTo(road,x,z) > rad+0.38 || !medianAtLevel(road,x,z,level)) continue;
     const pushed = medianContact(road,roadRuns(road),x,z,rad);
     if (pushed) {
@@ -2315,8 +2418,7 @@ function tank(c, dt) {
   $('tank').textContent = (c.mesh.userData.ev ? 'EV ' : 'Fuel ') + Math.ceil(c.fuel) + '%' + (c.damage ? ' · Engine '+(100-c.damage)+'%' : '');
 }
 
-const entrances = [],
-  storeSigns = [];
+const entrances = [];
 let summit = null,
   insideMall = null,
   lobby = null;
@@ -2328,6 +2430,10 @@ function districtDetails(m) {
   summit = sites.find((s) => s.osm === 287004247);
   if (summit) {
     summit.hill = true;
+    const dx = 201.7-summit.x, dz = -3605.5-summit.z;
+    summit.run = Math.hypot(dx,dz);
+    summit.nx = dx/summit.run;
+    summit.nz = dz/summit.run;
     summit.name = 'Pahari Mandir';
   }
   for (let [k, list] of bmap)
@@ -2353,7 +2459,7 @@ function districtDetails(m) {
       b.brand = name;
     else {
       let item = { name, x, z };
-      storeSigns.push(item);
+
       for (let u = -1; u <= 1; u++)
         for (let v = -1; v <= 1; v++) {
           let key = ck(Math.floor(x / CH) + u, Math.floor(z / CH) + v);
@@ -2376,6 +2482,40 @@ function districtDetails(m) {
       entrances.push(s.gate);
     }
 }
+// The six shop fronts follow the north curb between Mount Motor and Metro Gali.
+function metroShops() {
+  const list=bmap.get(ck(Math.floor(-382/CH),Math.floor(-4028/CH)));
+  const shops=list||[];
+  if(!list)bmap.set(ck(Math.floor(-382/CH),Math.floor(-4028/CH)),shops);
+  for(let i=0;i<6;i++){
+    const pts=[];
+    for(const [u,v] of [[0,0],[4.95,0],[4.95,7],[0,7]]){
+      const t=i*5+u;
+      pts.push(-365-.976*t+.216*v,-4020-.216*t-.976*v);
+    }
+    const xs=pts.filter((_,k)=>k%2===0),zs=pts.filter((_,k)=>k%2);
+    shops.push({pts,metro:true,brand:i===0?'Metro Stationery':null,h:4.7+.22*(i%3),
+      use:3,t:i%5,x0:Math.min(...xs),x1:Math.max(...xs),z0:Math.min(...zs),z1:Math.max(...zs)});
+  }
+}
+function raisedLetters(name,w,h){
+  const tex=canvasTex(512,96,c=>{
+    c.font='900 66px Arial, sans-serif';
+    c.fillStyle='#fff4cf';c.strokeStyle='#fff4cf';c.lineWidth=1.8;
+    c.textAlign='center';c.textBaseline='middle';
+    const title=name.toUpperCase();
+    c.strokeText(title,256,49,496);c.fillText(title,256,49,496);
+  });
+  const mat=new THREE.MeshBasicMaterial({map:tex,alphaTest:.38});
+  const mesh=new THREE.InstancedMesh(new THREE.PlaneGeometry(w,h),mat,9);
+  for(let i=0;i<9;i++){
+    mesh.setMatrixAt(i,new THREE.Matrix4().makeTranslation(0,0,i*.012));
+    mesh.setColorAt(i,new THREE.Color(i===8?0xffffff:i===7?0xe5b760:0x382718));
+  }
+  mesh.userData.sign=true;
+  mesh.name=name;
+  return mesh;
+}
 function plaque(text, w, h, color) {
   let tex = canvasTex(512, 96, (c) => {
     c.fillStyle = color;
@@ -2394,28 +2534,6 @@ function plaque(text, w, h, color) {
   );
   o.userData.sign = true;
   return o;
-}
-const pins = [];
-function nearbySigns(x, z) {
-  if (flat) return;
-  let list = storeSigns
-    .filter((a) => !a.signed && Math.abs(a.x - x) < 85 && Math.abs(a.z - z) < 85)
-    .sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z))
-    .slice(0, 10);
-  for (let i = 0; i < Math.max(pins.length, list.length); i++) {
-    let p = pins[i],
-      a = list[i];
-    if (p?.userData.item === a) continue;
-    if (p) disposeMesh(p);
-    if (!a) {
-      pins[i] = null;
-      continue;
-    }
-    let o = (pins[i] = plaque(a.name, 5, 0.88, '#114845'));
-    o.userData.item = a;
-    o.position.set(a.x, 4.6, a.z);
-    scene.add(o);
-  }
 }
 function closestMall() {
   if (flat || mode !== 'foot' || ride) return null;
@@ -2680,6 +2798,7 @@ const landmarks = [];
 function buildSite(s, memorial = false) {
   let g = new THREE.Group();
   scene.add(g);
+  g.userData.summit = !!s.hill;
   g.position.set(s.x, 0, s.z);
   g.rotation.y = Math.atan2(s.nx, s.nz);
   landmarks.push(g);
@@ -2870,6 +2989,16 @@ function buildSite(s, memorial = false) {
     if (s.kind === 'temple') {
       let red = [0xc54f27, 0xbb4425, 0xc77923, 0x9c2528, 0xd65b28][s.osm % 5];
       if (s.hill) {
+        // End of way 991 to the first stair.
+        const gap = s.run-110;
+        box(5,.12,gap+.3,stone,0,.06,110+gap/2);
+        for(const side of [-1,1]) {
+          box(.22,.25,gap,ivory,side*2.55,.125,110+gap/2);
+          for(let d=115;d<s.run;d+=10) {
+            drum(.07,.09,2.4,brass,side*2.55,1.2,d,8);
+            sphere(.2,.23,.2,ivory,side*2.55,2.5,d);
+          }
+        }
         // A stylised hill within the road-free area around the mapped shrine.
         drum(20, 110, 32.4, 0x435e38, 0, 16.2, 0, 96);
         drum(20, 20, 0.16, stone, 0, 32.32, 0, 96);
@@ -3257,7 +3386,7 @@ function roadGuides(m) {
     for (let [b, len] of n.adj) if (b !== via && b.routes.length < 5) put({ n: b, p, d: d + len, via: n });
   }
   // Distances to district markers use the same connected streets as the HUD.
-  const markers = {D:['Radium Road',1560,-3885],H:['Harmu Road',-675,-1562],R:['Ratu Road',-710,-4150],
+  const markers = {T:['Pahari Mandir',201.7,-3605.5],D:['Radium Road',1560,-3885],H:['Harmu Road',-675,-1562],R:['Ratu Road',-710,-4150],
     K:['Kanke Road',300,-5620],M:['Morabadi',1863,-5172],L:['Lalpur Road',2933,-3102],
     S:['Shaheed Chowk',1401,-2964],J:['Jail More Chowk',1923,-3753],P:['Plaza Chowk',2227,-3000],
     A:['Albert Ekka Chowk',1576,-2870],C:['Kutchery Chowk',1595,-3846],N:['Nucleus Mall',2232,-3610]};
@@ -3305,6 +3434,11 @@ function roadGuides(m) {
       storeBoard(b);return;
     }
   }
+  // Westbound Ratu Road before Hanuman Mandir.
+  const approach = edges.filter(s => s.y1 == null && s.cls <= 2 &&
+    Math.abs(s.x2-s.x1) > Math.abs(s.z2-s.z1) && distanceTo(s,340,-3895)<38)
+    .sort((a,b)=>distanceTo(a,340,-3895)-distanceTo(b,340,-3895))[0];
+  if (approach) fixedBoard(approach.way,340,-3895,Math.sign(approach.x1-approach.x2),[['T','←','पहाड़ी मंदिर / Pahari Mandir']]);
   fixedBoard(19537,944,-3802,1,west);
   fixedBoard(71,620,-3780,-1,[west[0]]);
   fixedBoard(4261,610,-3858,-1,[west[1]]);
@@ -4878,7 +5012,7 @@ function walkClear({ x, z }) {
     const dx = s.x2 - s.x1, dz = s.z2 - s.z1, length = Math.hypot(dx, dz);
     if (length <= 16) continue;
     for (const sign of [-1, 1]) {
-      const t = sign === 1 ? 0.29 : 0.75, offset = sign * (s.width / 2 + 1.22) / length;
+      const t = sign === 1 ? 0.29 : 0.75, offset = sign * (s.width / 2 + 2.46) / length;
       if (Math.hypot(x - s.x1 - t * dx + dz * offset, z - s.z1 - t * dz - dx * offset) < 0.55) return false;
     }
   }
@@ -4898,13 +5032,18 @@ function updateLife(dt, x, z) {
   if (!insideMall) {
     const visitors = [];
     if (mode === 'foot') visitors.push({ x: P.x, z: P.z, y: P.level, walking: true });
-    if (car.present) visitors.push({ x: car.x, z: car.z, y: car.level, h: car.h, v: car.v });
+    if (car.present) visitors.push({ x: car.x, z: car.z, y: car.level, h: car.h, v: car.v, halfWidth:car.mesh.userData.W, halfLength:car.mesh.userData.L, player:true });
     for (const o of others.values()) if (o.group.visible) {
       const p = o.group.position;
       visitors.push({ x: p.x, z: p.z, y: p.y, h: o.group.rotation.y, v: o.v, walking: !o.m });
     }
     for(const t of life.cars) if(t.pushTime>0 && t.pushSpeed>.1) movePushed(t,dt);
     life.update(dt, { x, z }, visitors, compact || quality === 'lite');
+    if(mode==='car' && life.walkers.some(p=>p.down===4 && p.playerHit)){
+      car.v=0;
+      playHorn();
+      toast('Pedestrian hit · Stop');
+    }
   }
   renderLife?.(life, dt, !!insideMall);
 }
@@ -5502,7 +5641,7 @@ var locEl = $('locName'),
   hitCool = 0,
   sendT = 0;
 function updateLoc(x, z) {
-  nearbySigns(x, z);
+
   let gate = insideMall || closestMall();
   $('visit').hidden = !gate;
   if (gate) $('visit').textContent = insideMall ? 'Exit · I' : 'Enter ' + gate.s.name + ' · I';
@@ -6032,7 +6171,7 @@ function frame(now) {
       camera.position.y = Math.min(camera.position.y, 166.5);
       camera.lookAt(tx, baseY + 1.29, tz);
     }
-    for (let o of pins) if (o) o.quaternion.copy(camera.quaternion);
+
     if (mode !== 'car' || ride) cockpit = false;
     P.mesh.visible = !cockpit && (mode !== 'car' || !!actors[current]);
     car.mesh.userData.roof.visible = !cockpit;
@@ -6153,6 +6292,7 @@ Promise.all([
     if (!blocks.size) addFillBuildings(m);
     reserveSites(m);
     districtDetails(m);
+    if(!m.demo)metroShops();
     pumps(m);
     roadGuides(m);
     squares.forEach(installSignals);
