@@ -98,7 +98,13 @@ export function createStreetView({ scene, makeCar, releaseVehicle, makeHuman, sw
     mesh.scale.setScalar(0.91 + (i % 5) * 0.026);
     shade(mesh, 0.43, 0.31, 0.09);
     group.add(mesh);
-    return { mesh };
+    const blood = new THREE.Mesh(new THREE.CircleGeometry(1,16),
+      new THREE.MeshBasicMaterial({color:0x851722,transparent:true,depthWrite:false}));
+    blood.rotation.x = -Math.PI/2;
+    blood.position.set(0,0.012,1.15);
+    blood.visible = false;
+    mesh.add(blood);
+    return { mesh, blood };
   }
   // Keep a bounded pool. A despawn must not change the model or colour
   // of any other driver that is still visible.
@@ -131,9 +137,26 @@ export function createStreetView({ scene, makeCar, releaseVehicle, makeHuman, sw
       slot.lamps.material = lights[Number(car.brake)];
       for (const wheel of slot.wheels) wheel.rotation.x = car.travelled / slot.r;
     });
-    renderPool(crowd, life.walkers, person, ({ mesh }, p) => {
-      mesh.position.y = p.side - p.lane.road.width / 2 < 0.8 ? 0.16 : 0.02;
+    renderPool(crowd, life.walkers, person, ({ mesh, blood }, p) => {
+      mesh.position.y = p.side - p.lane.road.width / 2 < (p.lane.road.cls!==4 || p.lane.road.templeLane ? 2.58 : .58) ? 0.16 : 0.02;
+      const age = 4 - (p.down || 0);
+      const tilt = Math.min(1,(age/.46)**2,(p.down || 0)/.85);
+      mesh.rotation.set(0,p.h,0);
+      const {body,arms,knees} = mesh.userData;
+      body.rotation.x = tilt * Math.PI/2;
+      blood.visible = age > .42 && p.down > 0;
+      if (blood.visible) {
+        const r = Math.min(.36,(age-.42)*.52);
+        blood.scale.set(r,r*.69,1);
+        blood.material.opacity = Math.min(.89,p.down);
+      }
       swing(mesh, Math.min(1, p.v), dt, Math.min(14, p.v * 4.7));
+      body.position.y += .165 * tilt;
+      if (tilt) {
+        arms[0].rotation.x = -1.12*tilt;
+        arms[1].rotation.x = -.78*tilt;
+        knees[0].rotation.x = .46*tilt;
+      }
     });
   };
 }
@@ -158,6 +181,13 @@ export function drawStreetLife(g, life) {
     g.save();
     g.translate(p.x, p.z);
     g.rotate(-p.h);
+    if (p.down > 0 && p.down < 3.58) {
+      g.fillStyle = '#851722';
+      g.beginPath();
+      g.ellipse(0,1.15,.36,.26,0,0,2*Math.PI);
+      g.fill();
+      g.scale(.8,2.2);
+    }
     g.fillStyle = '#101e29';
     g.fillRect(-0.53, -0.35, 1.06, 0.7);
     g.fillStyle = '#' + shirts[p.id % shirts.length].toString(16).padStart(6, '0');
