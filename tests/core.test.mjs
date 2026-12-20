@@ -255,3 +255,18 @@ test('Kutchery survey includes crossing streets and excludes unknown or distant 
   const names=streetNames({62:'Dipti Para Road',78:'circular road'});
   assert.deepEqual([names[62],names[63],names[78]],['Dipti Para Road','Radium Road','Lalpur Road']);
 });
+
+import { ratuShops, deshpran, freshWay, deshpranWay, shaniWay } from '../public/src/ratu-shops.mjs';
+test('DESHPRAN GALI faces Reliance Fresh Road across Ratu Road, separate from Shani Mandir Lane', () => {
+  const roads = combineRoads(readdirSync('map-data').filter(f=>f.startsWith('roads-')).sort()
+    .flatMap(f=>JSON.parse(readFileSync('map-data/'+f,'utf8'))),roadNames);
+  assert.equal(deshpran,'DESHPRAN GALI');
+  const [north,south] = ratuShops(roads);
+  assert.equal(north.brand,'Reliance Fresh');
+  assert.equal(south.brand,'Bihari Lal Collection');
+  assert.ok(north.z1 < roads[freshWay][2][1]-7);
+  assert.ok(south.z0 > roads[deshpranWay][2].at(-1)+4);
+  assert.ok(Math.abs(roads[freshWay][2][0]-roads[deshpranWay][2].at(-2))<4);
+  assert.notEqual(deshpranWay,shaniWay);
+  assert.deepEqual(ratuShops([]),[]);
+});

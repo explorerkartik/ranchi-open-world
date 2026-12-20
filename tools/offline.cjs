@@ -55,7 +55,7 @@ let html = text('index.html')
       inline(bundle('game.mjs')) +
       '</script>'
   )
-  .replace('CITY DRIVE &nbsp; 17', 'CITY DRIVE &nbsp; 17 &nbsp; / &nbsp; SOLO')
+  .replace('CITY DRIVE &nbsp; 18', 'CITY DRIVE &nbsp; 18 &nbsp; / &nbsp; SOLO')
   .replace('</body>', '<!-- ' + notice + ' -->\n</body>');
 const dest = path.resolve(process.argv[2] || 'Ranchi-Open-World.html');
 fs.writeFileSync(dest, html);

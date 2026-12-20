@@ -1,3 +1,4 @@
+import { ratuShops, deshpran, freshWay, deshpranWay, shaniWay } from './ratu-shops.mjs';
 import { addStreetLabels, streetNames } from './street-names.mjs';
 import { combineRoads, streetWidths } from './corridors.mjs';
 import { contourFixes, businessIDs, fuelStops, roadNames, buildingUses, buildingContours } from './city-data.mjs';
@@ -391,7 +392,13 @@ async function loadBlocks() {
   }
 }
 // Clip only the street-facing part of a footprint. The same vertices drive collisions.
+let facingShops = [];
 function roadSetback(points) {
+  for (const shop of facingShops) {
+    if (inPoly(points,shop.x,shop.z)) return [];
+    for (let i=0;i<points.length;i+=2)
+      if (nearFootprint(points[i],points[i+1],.45,shop)) return [];
+  }
   let p=points;
   const roads=new Set();
   // Keep the shop row and the temple approach free of duplicate footprints.
@@ -645,7 +652,8 @@ function prepare(m) {
     wayNames[3458]='Metro Gali';
     wayNames[3459]='Mount Motor Road';
     wayNames[14249]='शनि मंदिर लेन';
-    wayNames[4262]='Reliance Fresh Road';
+    wayNames[freshWay]='Reliance Fresh Road';
+    if (facingShops.length) wayNames[deshpranWay]=deshpran;
   }
   m.roads.forEach(function (r, ri) {
     var cls = r[0],
@@ -1355,7 +1363,7 @@ function buildRoads(i, j, details = true) {
       }
     }
     // Match offsets at shared bends, even when a chunk is in low detail.
-    const fresh=s.way===4262;
+    const fresh=!MAP.demo && [freshWay,deshpranWay,shaniWay].includes(s.way);
     if(fresh){
       const joint=(x,z,first)=>{
         const r=nearby(x,z).find(t=>t!==s && t.way===s.way &&
@@ -2290,10 +2298,59 @@ var BEACON = {
 // Index into the bundled 2026-12-18 label snapshot.
 
 // Board normals point towards traffic coming from Hanuman Mandir.
+function gardenEdges(m) {
+  const stone=new THREE.BoxGeometry(1,1,1), trunk=new THREE.CylinderGeometry(.1,.21,3,6);
+  const crown=new THREE.IcosahedronGeometry(1.65,0);
+  for(let poly of m.green||[]){
+    const X=poly.filter((_,i)=>!(i%2)),Z=poly.filter((_,i)=>i%2);
+    const x=(Math.min(...X)+Math.max(...X))/2,z=(Math.min(...Z)+Math.max(...Z))/2;
+    const g=new THREE.Group();
+    g.position.set(x,0,z);
+    landmarks.push(g);
+    scene.add(g);
+    const batch=[[],[],[],[]], transform=new THREE.Object3D();
+    function add(i,X,Y,Z,w=1,angle=0){
+      transform.position.set(X,Y,Z);transform.rotation.y=angle;
+      transform.scale.set(w,i===0 ? .73 : 1,i===0 ? .17 : 1);
+      transform.updateMatrix();batch[i].push(transform.matrix.clone());
+    }
+    const free=(a,b)=>!nearby(a,b).some(s=>s.y1==null&&distanceTo(s,a,b)<s.width/2+3)&&!inWater(a,b);
+    for(let i=0;i<poly.length;i+=2){
+      let a=poly[i],b=poly[i+1],dx=poly[(i+2)%poly.length]-a,dz=poly[(i+3)%poly.length]-b,L=Math.hypot(dx,dz);
+      if(L<.1)continue;
+      let n=Math.ceil(L/4);
+      for(let k=0;k<n;k++){
+        let u=a+dx*(k+.5)/n,v=b+dz*(k+.5)/n;
+        if(!free(u,v)||!free(u-dx/2/n,v-dz/2/n)||!free(u+dx/2/n,v+dz/2/n))continue;
+        add(0,u-x,.365,v-z,L/n,Math.atan2(-dz,dx));
+        if(k%3===0){
+          let A=u+Math.sign(x-u)*2.2,B=v+Math.sign(z-v)*2.2;
+          if(inPoly(poly,A,B)&&free(A,B)){
+            add(1,A-x,1.5,B-z);
+            add(2+k%2,A-x,3.4,B-z);
+          }
+        }
+      }
+    }
+    batch.forEach((items,i)=>{
+      if(!items.length)return;
+      const mesh=new THREE.InstancedMesh([stone,trunk,crown,crown][i],lam([0xb09976,0x664321,0x46733a,0x305c32][i]),items.length);
+      items.forEach((matrix,j)=>mesh.setMatrixAt(j,matrix));
+      mesh.frustumCulled=false;g.add(mesh);
+    });
+  }
+}
+
 function ratuWayfinding(m) {
   if (m.demo) return;
   const grave=m.labels.find(p=>/^Qabristan$/i.test(p[0]));
   for(const p of m.labels) if(p[0]==='Mount Motor Gali') p[0]='Mount Motor Road';
+  if(facingShops.length){
+    m.labels.push([deshpran,-503,-3976,1.80]);
+    for(const {brand,x,z} of facingShops) m.labels.push([brand,x,z,null]);
+    m.places.unshift({name:deshpran,x:-488,z:-4003,kind:'road'},
+      {name:'Bihari Lal Collection',x:-501,z:-4016,kind:'shop'});
+  }
   if(grave) grave[0]='क़ब्रिस्तान';
   if(flat)return;
   function board(name,x,z,angle,y=2.95,w=4.4) {
@@ -2314,6 +2371,7 @@ function ratuWayfinding(m) {
   board('Mount Motor Road →',-297,-4009,1.14,3.15);
   board('← शिव मंदिर दुर्गा लेन',-380,-3979,1.98,3.12,5.15);
   board('← शनि मंदिर लेन',-427,-3990,1.98,3.15,4.7);
+  if(facingShops.length) board('← '+deshpran,-474,-4002,1.98,3.2,5.3);
   board('Reliance Fresh Road →',-471,-4040,1.12,3.2,5.3);
   board('Metro Gali →',-394,-4024,1.08,3.15);
   m.labels.push(['Metro Stationery',-369.5,-4021,null]);
@@ -4058,7 +4116,7 @@ function showBoards(x, z) {
 }
 
 function setupPlaces() {
-  places = MAP.places.slice();
+  places = MAP.places.slice().sort((a,b) => Number(['shop','road'].includes(b.kind))-Number(['shop','road'].includes(a.kind)));
   // Ring Road quick-travel points from the data itself
   var ext = { N: null, S: null, E: null, W: null };
   MAP.roads.forEach(function (r) {
@@ -4083,7 +4141,7 @@ function setupPlaces() {
       });
   });
   places.forEach(function (pl) {
-    if (pl.kind === 'ring' || pl.kind === 'fuel' || pl.run || pl.statue) return;
+    if (pl.kind === 'shop' || pl.kind === 'road' || pl.kind === 'ring' || pl.kind === 'fuel' || pl.run || pl.statue) return;
     var col = BEACON[pl.kind] || BEACON.other;
     var beam = new THREE.Mesh(
       new THREE.CylinderGeometry(1.6, 1.6, 140, 10, 1, true),
@@ -6342,6 +6400,7 @@ Promise.all([
     }
     applyPlan(m);
     if (!m.demo) m.roads = combineRoads(m.roads, roadNames);
+    facingShops=m.demo?[]:ratuShops(m.roads);
     prepare(m);
     ratuWayfinding(m);
     loadSurvey(m);
@@ -6349,7 +6408,16 @@ Promise.all([
     if (!blocks.size) addFillBuildings(m);
     reserveSites(m);
     districtDetails(m);
-    if(!m.demo)metroShops();
+    if(!m.demo){
+      metroShops();
+      for (const shop of facingShops) {
+        const key=ck(Math.floor((shop.x0+shop.x1)/(2*CH)),Math.floor((shop.z0+shop.z1)/(2*CH)));
+        if(!bmap.has(key)) bmap.set(key,[]);
+        bmap.get(key).push(shop);
+        decoded.delete(key);
+      }
+      if(!flat) gardenEdges(m);
+    }
     pumps(m);
     roadGuides(m);
     squares.forEach(installSignals);

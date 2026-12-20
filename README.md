@@ -1,6 +1,8 @@
-# Ranchi Open World · City Drive 17
+# Ranchi Open World · City Drive 18
 
 Street traffic and pedestrian update for Kartik's Ranchi game. Based on the public City Drive 16 snapshot at commit `52b23a9`. The included source runs a local server with multiplayer. The separate HTML build runs in single-player mode.
+
+Use **P** to visit DESHPRAN GALI or Bihari Lal Collection opposite Reliance Fresh Road. The lane follows the bundled street geometry. The shop positions are estimates based on the directions supplied. Garden walls and trees use mapped open space and leave room for roads and drains.
 
 ## जल्दी शुरू करें
 
