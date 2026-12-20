@@ -808,3 +808,108 @@ input:focus-visible {
     width: 40vw;
   }
 }
+
+#steering, #acts [data-drive] { display: none; }
+@media (pointer: coarse) {
+  body {
+    --pad: clamp(52px, 16vw, 72px);
+    --low: max(12px, env(safe-area-inset-bottom));
+    --west: max(12px, env(safe-area-inset-left));
+    --east: max(12px, env(safe-area-inset-right));
+  }
+  #acts .b, #menu .b, #steering .b {
+    touch-action: none;
+    -webkit-touch-callout: none;
+    min-height: 44px;
+    min-width: 44px;
+  }
+  .driving #steering {
+    display: flex;
+    left: var(--west);
+    bottom: var(--low);
+    gap: 8px;
+  }
+  .driving #acts {
+    display: grid;
+    right: var(--east);
+    bottom: var(--low);
+    grid-template-columns: repeat(2, var(--pad));
+    grid-template-rows: 44px 44px var(--pad);
+    gap: 7px;
+  }
+  .driving #acts .b {
+    min-width: 0;
+    width: 100%;
+    height: 100%;
+    padding: 0;
+    font-size: 11px;
+    letter-spacing: 0;
+  }
+  .driving #acts [data-drive] { display: block; }
+  .driving #portrait { grid-area: 1/1; }
+  .driving #act { grid-area: 1/2; }
+  .driving #acts [data-drive="reverse"] { grid-area: 2/1; }
+  .driving #acts [data-drive="gas"] {
+    grid-area: 2/2/4/3;
+    background: #145849ed;
+    border-color: #74ebba;
+    font-size: 15px;
+    border-radius: 18px;
+  }
+  .driving #acts #jump {
+    grid-area: 3/1;
+    background: #7e302ee8;
+    border-color: #ff9982;
+    border-radius: 16px;
+  }
+  #steering .b {
+    width: var(--pad);
+    height: var(--pad);
+    font-size: 27px;
+    border-radius: 50%;
+    background: #0b1c29ce;
+    border: 2px solid #ffffffa6;
+    padding: 0;
+  }
+  .driving #acts .b.held, #steering .b.held, .driving #acts #jump:active {
+    background: #ffbe48;
+    color: #101c26;
+    transform: scale(.95);
+  }
+  .driving #mission {
+    left: var(--west);
+    bottom: calc(var(--low) + var(--pad) + 10px);
+    max-width: calc(2 * var(--pad));
+    padding: 5px 8px;
+  }
+  .driving #mission span, .driving #timer { display:none; }
+  .driving #target { border: none; padding: 0; }
+  .driving #speed {
+    left: 50%;
+    transform: translateX(-50%);
+    bottom: var(--low);
+    font-size: 18px;
+    gap: 4px;
+    padding: 6px 8px;
+  }
+  .driving #tank { padding-left: 5px; }
+  #menu { gap: 4px; }
+  #menu .b { padding: 5px; letter-spacing: 0; }
+}
+@media (pointer: coarse) and (max-width: 600px) {
+  .driving #speed { bottom: calc(var(--low) + var(--pad) + 119px); }
+  #menu { justify-content: center; top: 139px; }
+  #menu .b { font-size: 10px; }
+  .driving #pump { bottom: calc(var(--low) + var(--pad) + 166px) !important; }
+}
+@media (pointer: coarse) and (max-width: 360px) {
+  .driving #menu .b { min-width: 44px; padding: 3px; }
+}
+@media (pointer: coarse) and (max-height: 520px) and (max-width: 600px) {
+  #menu { top: 6px; left: 50%; right: auto; transform: translateX(-50%); flex-wrap: nowrap; }
+  #top, #loc { max-width: 20vw; }
+  #nearbyPlace, #nextChowk { display: none; }
+  .driving #speed { bottom: var(--low); }
+  #map { width: 70px; height: 70px; }
+  #toast { top: 85px; }
+}

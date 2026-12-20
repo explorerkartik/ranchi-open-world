@@ -232,6 +232,29 @@ async function drive(p) {
     }
     await drive(a);
     console.log('Entered vehicle');
+    if (process.env.MOBILE) {
+      for (const button of ['left','right','gas','reverse']) {
+        const box = await a.locator('[data-drive="'+button+'"]').boundingBox();
+        assert.ok(box && box.width>=44 && box.height>=44,button+' must have a touch target');
+      }
+      const press = (key,id,type) => a.locator('[data-drive="'+key+'"]').dispatchEvent(type,{pointerType:'touch',pointerId:id});
+      await press('gas',72,'pointerdown');
+      await press('left',73,'pointerdown');
+      await tick(a,8);
+      assert.ok(await a.evaluate(()=>__rw.car.v>0 && __rw.car.steer<0));
+      await press('left',73,'pointercancel');
+      await press('gas',72,'pointerup');
+      await a.locator('#jump').dispatchEvent('pointerdown',{pointerType:'touch',pointerId:74});
+      await tick(a,24);
+      await a.locator('#jump').dispatchEvent('pointerup',{pointerType:'touch',pointerId:74});
+      await press('reverse',75,'pointerdown');
+      await tick(a,8);
+      assert.ok(await a.evaluate(()=>__rw.car.v<0));
+      await press('reverse',75,'pointerup');
+      await tick(a,40);
+      assert.equal(await a.locator('[data-drive].held').count(),0);
+      console.log('Touch steering, accelerator, cancellation and reverse OK');
+    }
     await shot(a, 'chase');
     await a.keyboard.press('l');
     await tick(a, 6);

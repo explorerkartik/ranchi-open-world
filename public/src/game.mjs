@@ -1,3 +1,4 @@
+import { combineRoads } from './corridors.mjs';
 import { contourFixes, businessIDs, fuelStops, roadNames, buildingUses, buildingContours } from './city-data.mjs';
 import { integrate } from './drive.mjs';
 import { CARCOL, createGarage } from './vehicles.mjs';
@@ -436,7 +437,7 @@ var CH = 250,
   bmap = new Map(),
   waterPolys = [],
   bounds = { x0: 1e9, x1: -1e9, z0: 1e9, z1: -1e9 };
-var ROADW = [14, 12, 10, 8, 6],
+var ROADW = [10, 10, 9, 8, 6],
   ROADY = [0.05, 0.045, 0.04, 0.035, 0.03];
 var ROADC = [
   [0.272, 0.272, 0.275],
@@ -598,7 +599,7 @@ function prepare(m) {
           z2: ez,
           cls,
           ring,
-          width: ring ? 14 : ROADW[cls]
+          width: ring ? 10 : ROADW[cls]
         };
         if (r[3]) {
           segment.y1 = rise(along);
@@ -1212,8 +1213,6 @@ function buildRoads(i, j, details = true) {
         const edge = side*(width/2-0.26);
         strip(a,b,edge,edge+side*0.15,h+0.012,h+0.012,white);
         strip(a,b,side*0.48,side*0.64,h+0.013,h+0.013,white);
-        if (width >= 12) for (let t=a; t<b; t+=6)
-          strip(t,Math.min(t+3,b),side*width/4,side*(width/4+0.12),h+0.014,h+0.014,white);
       }
       const pieces = Math.max(1,Math.round((b-a)/1.1));
       for (let k=0; k<pieces; k++) {
@@ -1634,7 +1633,7 @@ function collideBoxes(x, z, rad, out) {
         }
       }
     }
-  if (!flat) for (const road of nearby(x,z)) {
+  for (const road of nearby(x,z)) {
     if (road.width < 8 || distanceTo(road,x,z) > rad+0.38) continue;
     const pushed = medianContact(road,roadRuns(road),x,z,rad);
     if (pushed) {
@@ -2001,7 +2000,7 @@ function rideStep(dt) {
       yaw = car.h + PI;
       pitch = 0.24;
       lookIdle = 0;
-      toast(compact ? 'Left thumb se chalao · Brake dabao' : 'WASD · Space brake · F exit');
+      toast(compact ? 'Left / right to steer · Hold Gas to drive' : 'WASD · Space brake · F exit');
     }
     mode = ride.enter ? 'car' : 'foot';
     camDist = ride.enter ? 7.8 : 3.7;
@@ -3588,7 +3587,11 @@ function teleport(x, z, site) {
     car.x = x;
     car.z = z;
     car.v = 0;
-    if (r) car.h = Math.atan2(r.hx, r.hz);
+    if (r) {
+      car.h = Math.atan2(r.hx, r.hz);
+      yaw = car.h + PI;
+      lookIdle = 0;
+    }
   } else {
     P.x = site || r?.width >= 8 || inWater(x + 3, z) ? x : x + 3;
     P.z = z;
@@ -3754,7 +3757,35 @@ let pinch = null,
 function playHorn() {
   if (mode === 'car' && !ride) void vehicleAudio.horn(car.mesh.userData.model);
 }
+const heldDrive = new Map();
+function releaseDrive() {
+  for (const button of heldDrive.values()) button.classList.remove('held');
+  heldDrive.clear();
+}
+for (const button of document.querySelectorAll('[data-drive]')) {
+  button.onpointerdown = e => {
+    if (mode !== 'car' || ride || heldDrive.has(button.dataset.drive)) return;
+    e.preventDefault();
+    heldDrive.set(button.dataset.drive, button);
+    button.dataset.pointer = String(e.pointerId);
+    button.classList.add('held');
+    try { button.setPointerCapture(e.pointerId); } catch {}
+  };
+  for (const event of ['lostpointercapture','pointerup','pointercancel']) {
+    button.addEventListener(event, e => {
+      if (String(e.pointerId) !== button.dataset.pointer) return;
+      heldDrive.delete(button.dataset.drive);
+      button.classList.remove('held');
+    });
+  }
+}
+if (compact) {
+  $('lights').textContent = 'Lights';
+  $('radio').textContent = 'Music';
+  $('horn').textContent = 'Horn';
+}
 function clearInputs() {
+  releaseDrive();
   keys = {};
   vehicleAudio.silence();
   joy = look = pinch = null;
@@ -4391,6 +4422,20 @@ function drawStreet(px, pz) {
         g.stroke();
       });
     }
+  // Draw the same physical median in the low-end canvas fallback.
+  g.lineCap = 'butt';
+  g.lineWidth = 0.76;
+  g.strokeStyle = '#eee8d6';
+  g.beginPath();
+  for (let i=ci-1;i<=ci+1;i++) for (let j=cj-1;j<=cj+1;j++)
+    for (const s of segs.get(ck(i,j)) || []) {
+      if (s.width < 8 || distanceTo(s,px,pz)>180) continue;
+      for (const {a,b,dx,dz} of roadRuns(s)) {
+        g.moveTo(s.x1+a*dx,s.z1+a*dz);
+        g.lineTo(s.x1+b*dx,s.z1+b*dz);
+      }
+    }
+  g.stroke();
   if (!insideMall) drawStreetLife(g, life);
   g.restore();
   for (let pl of places) {
@@ -4992,9 +5037,9 @@ function updateLoc(x, z) {
     bd < 110
       ? best.name
       : road
-        ? road.width >= 12
+        ? road.width >= 9
           ? 'Main road'
-          : road.width >= 9
+          : road.width >= 8
             ? 'City road'
             : 'Local street'
         : 'Off road';
@@ -5267,6 +5312,7 @@ function frame(now) {
       $('hint').textContent = driving
         ? 'WASD   Drive   ·   Space   Brake   ·   H   Horn   ·   B   Cockpit   ·   F   Exit'
         : 'WASD   Move   ·   Shift   Run   ·   C   Call ride   ·   ?   Controls';
+      if (!driving) releaseDrive();
       previousDriving = driving;
     }
     if (!driving) $('pump').hidden = true;
@@ -5330,6 +5376,10 @@ function frame(now) {
       tz = P.z;
       collectAt(P.x, P.z, 2.8);
     } else {
+      if (heldDrive.has('left') || heldDrive.has('right'))
+        ix = Number(heldDrive.has('right')) - Number(heldDrive.has('left'));
+      if (heldDrive.has('gas') || heldDrive.has('reverse'))
+        iy = Number(heldDrive.has('gas')) - Number(heldDrive.has('reverse'));
       updateCar(dt, iy, ix, keys.Space || braking);
       if (!document.hidden) vehicleAudio.update({
         speed: car.v, pedal: car.pedal, fuel: car.fuel, model: car.mesh.userData.model
@@ -5491,6 +5541,7 @@ Promise.all([
           m.junctions.push([name, x, z]);
     }
     applyPlan(m);
+    if (!m.demo) m.roads = combineRoads(m.roads, roadNames);
     prepare(m);
     loadSurvey(m);
     if (!blocks.size) addFillBuildings(m);

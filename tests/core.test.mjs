@@ -178,3 +178,35 @@ test('no central barrier across roundabouts, bridges or narrow lanes', () => {
   for (const attrs of [{round:true},{width:6},{y1:2},{circle:[0,0,3]}])
     assert.deepEqual(medianRuns({width:12,...attrs},[],()=>[],()=>0),[]);
 });
+
+import { combineRoads } from '../public/src/corridors.mjs';
+import { roadNames } from '../public/src/city-data.mjs';
+import { readdirSync } from 'node:fs';
+import { buildLanes } from '../public/src/street-life.mjs';
+
+test('opposing carriageways share one centerline and keep the side road connected', () => {
+  const roads = [[2,0,[0,0,100,0]], [2,0,[100,8,40,8,0,8]], [4,0,[40,8,40,40]]];
+  const result = combineRoads(roads, {});
+  assert.deepEqual(result[0][2], [0,4,40,4,100,4]);
+  assert.deepEqual(result[1][2], []);
+  assert.deepEqual(result[2][2], [40,4,40,40]);
+  assert.equal(roads[1][2].length,6);
+});
+test('keep separate streets, bridge decks and diverging routes', () => {
+  const a = [2,0,[0,0,100,0]], b = [2,0,[100,8,0,8]];
+  for (const [r,names] of [[b,['a','b']], [[...b,1],{}], [[2,0,[100,8,50,24,0,8]],{}]]) {
+    assert.deepEqual(combineRoads([a,r], names),[a,r]);
+  }
+});
+test('Bariatu map pair produces one divider with a traffic lane on either side', () => {
+  const roads = readdirSync('map-data').filter(f=>f.startsWith('roads-')).sort()
+    .flatMap(f=>JSON.parse(readFileSync('map-data/'+f,'utf8')));
+  const ways = combineRoads(roads,roadNames).filter((r,i)=>roadNames[i]==='bariatumarg' && r[2].length);
+  assert.equal(ways.length,1);
+  const [x1,z1,x2,z2] = ways[0][2];
+  const s = {x1,z1,x2,z2,width:9};
+  assert.equal(medianRuns(s,[],()=>[],()=>0).length,1);
+  const {lanes} = buildLanes([s],[]);
+  assert.equal(lanes.length,2);
+  assert.ok(Math.hypot(lanes[0].start.x-lanes[1].end.x,lanes[0].start.z-lanes[1].end.z)>4);
+});

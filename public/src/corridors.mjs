@@ -1,0 +1,90 @@
+// Two mapped carriageways can represent one street. Match opposite ways
+// by their ends and sampled course, keeping crossings and flyovers separate.
+function measure(p) {
+  const lengths = [0];
+  for (let i=2; i<p.length; i+=2)
+    lengths.push(lengths.at(-1)+Math.hypot(p[i]-p[i-2],p[i+1]-p[i-1]));
+  const length = lengths.at(-1);
+  function at(f) {
+    let lo=0, hi=lengths.length-1;
+    while (hi-lo>1) {
+      const mid=(lo+hi)>>1;
+      if (lengths[mid]<f*length) lo=mid;
+      else hi=mid;
+    }
+    const t=(f*length-lengths[lo])/(lengths[hi]-lengths[lo] || 1);
+    return [0,1].map(k => p[2*lo+k]*(1-t)+p[2*hi+k]*t);
+  }
+  return {length,lengths,at};
+}
+
+export function combineRoads(roads,names) {
+  const bins=new Map(), moved=new Map(), paired=new Set(), centers=new Map();
+  const key=(x,z)=>Math.floor(x/20)+','+Math.floor(z/20);
+  const eligible=r=>r[0]<=3 && !r[3] && r[2].length>=4;
+  roads.forEach((r,i)=>{
+    if (!eligible(r)) return;
+    const p=r[2], id=key(p.at(-2),p.at(-1));
+    if (!bins.has(id)) bins.set(id,[]);
+    bins.get(id).push(i);
+  });
+  roads.forEach((r,i)=>{
+    if (!eligible(r) || paired.has(i)) return;
+    const p=r[2];
+    if (Math.hypot(p[0]-p.at(-2),p[1]-p.at(-1))<28) return;
+    let best, cost=Infinity;
+    const a=measure(p);
+    for (const x of [-20,0,20]) for (const z of [-20,0,20])
+      for (const j of bins.get(key(p[0]+x,p[1]+z)) || []) {
+        if (j<=i || paired.has(j) || roads[j][0]!==r[0] || roads[j][1]!==r[1]) continue;
+        if (names[i] && names[j] && names[i]!==names[j]) continue;
+        const q=roads[j][2], limit=r[1] || names[i] && names[i]===names[j] ? 20 : 13;
+        if (Math.hypot(p[0]-q.at(-2),p[1]-q.at(-1))>limit ||
+            Math.hypot(p.at(-2)-q[0],p.at(-1)-q[1])>limit) continue;
+        const b=measure(q);
+        if (Math.abs(a.length-b.length)>a.length*0.12) continue;
+        const n=Math.max(4,Math.ceil(a.length/25));
+        let sum=0;
+        for (let k=0;k<=n;k++) {
+          const [ax,az]=a.at(k/n), [bx,bz]=b.at(1-k/n);
+          const d=Math.hypot(ax-bx,az-bz);
+          if (d>limit) { sum=Infinity; break; }
+          sum+=d;
+        }
+        if (sum<cost) { best={j,b,q}; cost=sum; }
+      }
+    if (!best) return;
+    const {j,b,q}=best;
+    paired.add(i);
+    paired.add(j);
+    const center=[];
+    // Keep the original along-road vertices from both sides so that
+    // attached side streets still meet a vertex on the new centerline.
+    const nodes=[];
+    for (const [path,m,reverse] of [[p,a,false],[q,b,true]])
+      m.lengths.forEach((d,k)=>nodes.push({f:reverse?1-d/m.length:d/m.length,id:path[2*k]+','+path[2*k+1]}));
+    nodes.sort((u,v)=>u.f-v.f);
+    let last;
+    for (const {f,id} of nodes) {
+      const [ax,az]=a.at(f), [bx,bz]=b.at(1-f);
+      const pt=moved.get(id) || [(ax+bx)/2,(az+bz)/2];
+      if (!last || Math.hypot(pt[0]-last[0],pt[1]-last[1])>0.8) {
+        last=pt;
+        center.push(...last);
+      }
+      moved.set(id,last);
+    }
+    centers.set(i,center);
+  });
+  // Retain source indices used by the street name table.
+  return roads.map((r,i)=>{
+    if (paired.has(i)) return [r[0],r[1],centers.get(i) || []];
+    if (r[3]) return r;
+    const p=r[2], out=[];
+    for (let k=0;k<p.length;k+=2) {
+      const pt=moved.get(p[k]+','+p[k+1]);
+      out.push(pt?.[0] ?? p[k],pt?.[1] ?? p[k+1]);
+    }
+    return [r[0],r[1],out];
+  });
+}

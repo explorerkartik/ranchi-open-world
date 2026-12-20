@@ -21,7 +21,11 @@
 <button hidden class="b" id="pump" style="position:fixed;bottom:26%;left:50%;transform:translateX(-50%);z-index:4;background:#0a5148">Refuel · G</button><button hidden class="b" id="visit" style="position:fixed;bottom:24%;left:50%;transform:translateX(-50%);z-index:4;background:#0a5148">Enter mall · I</button><div class="hud" role="status" id="toast"></div>
 <div class="hud" id="hint">WASD &nbsp; Move &nbsp; · &nbsp; Shift &nbsp; Run &nbsp; · &nbsp; C &nbsp; Call ride &nbsp; · &nbsp; ? &nbsp; Controls</div>
 <div class="btns" id="menu"><button class="b" id="lights" hidden>L · Lights</button><button class="b" id="radio" hidden>R · Music</button><button class="b" id="horn" hidden aria-label="Sound horn">H · Horn</button><button class="b" id="bPlaces" type="button">Places</button><button class="b" id="bMap" type="button">Map</button><button class="b" id="help" aria-label="How to play">?</button></div>
-<div class="btns" id="acts"><button class="b" id="portrait">Face</button><button class="b" id="switcher">Character</button><button class="b" id="jump">Jump</button><button class="b" id="run" type="button">Run</button><button class="b main" id="act" type="button">Car bulao</button></div>
+<div class="btns" id="acts"><button class="b" id="portrait">Face</button><button class="b" id="switcher">Character</button><button class="b" data-drive="reverse" aria-label="Reverse">Rev</button><button class="b" data-drive="gas" aria-label="Accelerate">Gas</button><button class="b" id="jump">Jump</button><button class="b" id="run" type="button">Run</button><button class="b main" id="act" type="button">Car bulao</button></div>
+<div id="steering" class="btns" role="group" aria-label="Steering">
+  <button class="b" data-drive="left" aria-label="Steer left">❮</button>
+  <button class="b" data-drive="right" aria-label="Steer right">❯</button>
+</div>
 <div id="stick"></div><div id="knob"></div>
 
 <div id="places" hidden>
@@ -93,7 +97,7 @@
     <dt>Camera</dt><dd>Drag or Q / E to look · Wheel to zoom · B for face or cockpit · Esc releases the mouse</dd>
     <dt>Driver</dt><dd>V changes character · L lights · H horn · R radio</dd>
     <dt>Explore</dt><dd>M map · P places · I mall · G refuel or charge</dd>
-    <dt>Touch</dt><dd>Left thumb moves or drives. Drag on the right to look. Pinch on the right to zoom. Hold Brake to stop.</dd>
+    <dt>Touch</dt><dd>Drag left to walk. Hold the arrows to steer and Gas to accelerate. Hold Rev to reverse. Drag on the right to look. Pinch on the right to zoom. Hold Brake to stop.</dd>
   </dl>
   <p class="muted">Tap the mini map for fast travel. The orange line points straight to the nearest litti. Green dots are other players.</p>
   <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>
