@@ -575,6 +575,8 @@ function prepare(m) {
   const wayNames = m.demo ? {} : streetNames(roadNames);
   if(!m.demo) {
     wayNames[3453]='सुखदेव नगर';
+    wayNames[3455]='शिव मंदिर दुर्गा लेन';
+    wayNames[3458]='Metro Gali';
     wayNames[3459]='Mount Motor Road';
   }
   m.roads.forEach(function (r, ri) {
@@ -2164,6 +2166,9 @@ function ratuWayfinding(m) {
   if(grave) board('क़ब्रिस्तान',grave[1],-3932,2.35);
   // Right verge just before way 3459. Keep both supports off the carriageway.
   board('Mount Motor Road →',-297,-4009,1.14,3.15);
+  board('← शिव मंदिर दुर्गा लेन',-380,-3979,1.98,3.12,5.15);
+  board('Metro Gali →',-394,-4024,1.08,3.15);
+  m.labels.push(['Metro Stationery',-369.5,-4021,null]);
   // In the central strip, between consecutive flyover supports.
   let best, score=Infinity;
   for(const group of segs.values())for(const s of group){
