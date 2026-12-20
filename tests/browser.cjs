@@ -1,0 +1,281 @@
+// Optional extended check. Run the server separately, then use Node with
+// Playwright and Chromium installed. Set CHROMIUM for a custom executable.
+// In this test only, step the game clock by hand for deterministic physics.
+// Draw only the frames we inspect. All simulation, state and WS code runs.
+const { chromium } = require('playwright');
+const assert = require('node:assert/strict');
+const url = process.env.GAME_URL || 'http://127.0.0.1:3000';
+const offline = url.startsWith('file:');
+const errors = [];
+const tick = (p, n = 1, draw = false) => p.evaluate(([n, draw]) => window.stepGame(n, draw), [n, draw]);
+async function game(browser, mobile = false, flat = false) {
+  const p = await browser.newPage({
+    viewport: mobile
+      ? process.env.LANDSCAPE
+        ? { width: 844, height: 390 }
+        : { width: 390, height: 844 }
+      : { width: 1100, height: 680 },
+    hasTouch: mobile,
+    isMobile: mobile
+  });
+  p.on('pageerror', (e) => {
+    console.error(e.message.slice(0, 200));
+    errors.push(e.message.slice(0, 200));
+  });
+  p.on('console', (m) => {
+    if (m.type() === 'warning' || m.type() === 'error') console.log(m.text().slice(0, 155));
+  });
+  if (offline) await p.context().setOffline(true);
+  await p.addInitScript((flat) => {
+    const raf = window.requestAnimationFrame.bind(window);
+    let frame,
+      clock = 0;
+    window.requestAnimationFrame = (fn) => {
+      if (fn.name === 'frame') {
+        frame = fn;
+        return 0;
+      }
+      return raf(fn);
+    };
+    window.stepGame = (n, draw) => {
+      clock = Math.max(clock, performance.now());
+      for (let i = 0; i < n; i++) {
+        clock += 1000 / 30;
+        window.drawTestFrame = draw && i >= n - 2;
+        frame(clock);
+      }
+    };
+    if (flat) {
+      const get = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (type, ...args) {
+        return type.includes('webgl') ? null : get.call(this, type, ...args);
+      };
+    } else {
+      // The single-file game embeds Three inline, so a script load event is
+      // not guaranteed. Wrap the renderer once its UMD factory has returned.
+      let lib;
+      Object.defineProperty(window, 'THREE', {
+        configurable: true,
+        get() {
+          return lib;
+        },
+        set(obj) {
+          lib = obj;
+          queueMicrotask(() => {
+            const Original = obj.WebGLRenderer;
+            obj.WebGLRenderer = class extends Original {
+              constructor(...args) {
+                super(...args);
+                const render = this.render.bind(this);
+                this.render = (s, c) => {
+                  if (window.drawTestFrame) render(s, c);
+                };
+                window.testWrapped = true;
+              }
+            };
+          });
+        }
+      });
+    }
+  }, flat);
+  await p.goto(url, { timeout: 70000 });
+  await p.waitForFunction(() => window.__rw, null, { timeout: 60000, polling: 100 });
+  if (!flat) {
+    assert.equal(await p.evaluate(() => !!window.testWrapped), true);
+    await p.waitForFunction(() => __rw.actors.filter(Boolean).length === 4, null, {
+      timeout: 60000,
+      polling: 100
+    });
+    await p.selectOption('#quality', process.env.QUALITY || 'lite');
+  }
+  return p;
+}
+async function shot(p, name) {
+  if (!process.env.SHOTS) return;
+  await tick(p, 3, true);
+  await p.screenshot({ path: process.env.SHOTS + name + '.jpg', quality: 90, timeout: 120000 });
+}
+async function drive(p) {
+  await p.keyboard.press('c');
+  await tick(p, 3);
+  await p.keyboard.press('f');
+  await tick(p, 180);
+  assert.equal(await p.evaluate(() => __rw.mode), 'car');
+}
+(async () => {
+  const browser = await chromium.launch({
+    executablePath: process.env.CHROMIUM || undefined,
+    args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-dev-shm-usage']
+  });
+  try {
+    const a = await game(browser, !!process.env.MOBILE, !!process.env.FLAT);
+    console.log(
+      'City ready',
+      await a.evaluate(() => [__rw.actors.length, __rw.map().roads.length, __rw.map().buildings.length])
+    );
+    if (!process.env.FLAT) {
+      for (const id of await a.locator('#garage option').evaluateAll((els) => els.map((e) => e.value))) {
+        await a.selectOption('#garage', id);
+        await tick(a, 3);
+        assert.equal(await a.evaluate(() => __rw.car.mesh.userData.model), +id);
+        const facing = await a.evaluate(() => {
+          const { belt, two, display } = __rw.car.mesh.userData;
+          const eye = new THREE.Vector3(two ? 0 : 0.37, belt + (two ? 0.34 : 0.405), -0.25);
+          const normal = new THREE.Vector3(0, 0, 1).applyQuaternion(display.quaternion);
+          return normal.dot(eye.sub(display.position).normalize());
+        });
+        assert.ok(facing > 0.85, 'Instrument panel faces the driver on model ' + id);
+      }
+      await a.selectOption('#actor', '2');
+      await a.selectOption('#outfit', '1');
+      assert.equal(await a.evaluate(() => __rw.current), 2);
+    }
+    await a.selectOption('#garage', process.env.CAR || '14');
+    await shot(a, 'garage');
+    await a.locator('#play').click();
+    await tick(a, 4);
+    assert.equal(await a.evaluate(() => new Set(__rw.pickups.map((k) => [k.x, k.z].join())).size), 10);
+    if (!process.env.FLAT) {
+      await a.keyboard.press('v');
+      await tick(a, 3);
+      assert.equal(await a.evaluate(() => __rw.current), 3);
+      await a.keyboard.press('b');
+      await tick(a, 6);
+      await shot(a, 'face');
+      await a.keyboard.press('b');
+      await tick(a, 3);
+    }
+    if (process.env.MOBILE) {
+      const move = await a.evaluate(() => {
+        const el = document.getElementById('c'),
+          g = window.__rw;
+        function touch(t, i, x, y) {
+          el.dispatchEvent(
+            new PointerEvent(t, { pointerType: 'touch', pointerId: i, clientX: x, clientY: y, bubbles: true })
+          );
+        }
+        const left = innerWidth * 0.25,
+          right = innerWidth * 0.7,
+          y = innerHeight * 0.71;
+        const px = g.P.x,
+          pz = g.P.z,
+          oldYaw = g.yaw;
+        touch('pointerdown', 10, left, y);
+        touch('pointermove', 10, left, y - 43);
+        touch('pointerdown', 11, right, y);
+        touch('pointermove', 11, right + 40, y - 8);
+        window.stepGame(24, false);
+        const moved = Math.hypot(g.P.x - px, g.P.z - pz);
+        const look = Math.abs(oldYaw - g.yaw);
+        touch('pointercancel', 10, left, y);
+        touch('pointerup', 11, right + 40, y - 8);
+        const x = g.P.x,
+          z = g.P.z;
+        window.stepGame(12, false);
+        return { moved, look, drift: Math.hypot(x - g.P.x, z - g.P.z) };
+      });
+      assert.ok(move.moved > 0.5 && move.look > 0.1 && move.drift < 0.001);
+      console.log('Touch joystick, simultaneous look and cancel OK');
+    }
+    await a.keyboard.press('Space');
+    await tick(a, 10);
+    assert.ok(await a.evaluate(() => __rw.jump > 0.5));
+    await tick(a, 28);
+    const h = await a.evaluate(() => __rw.yaw);
+    await a.keyboard.down('q');
+    await tick(a, 12);
+    await a.keyboard.up('q');
+    assert.notEqual(await a.evaluate(() => __rw.yaw), h);
+    await a.keyboard.down('e');
+    await tick(a, 12);
+    await a.keyboard.up('e');
+    await a.keyboard.press('m');
+    assert.ok(await a.locator('#bigmap').isVisible());
+    await a.keyboard.press('m');
+    assert.ok(!(await a.locator('#bigmap').isVisible()));
+    await a.locator('#help').click();
+    assert.ok(await a.locator('#controls').isVisible());
+    await a.keyboard.press('Escape');
+    await a.locator('#controls').waitFor({ state: 'hidden' });
+    console.log('Garage, jump, camera, map, controls OK');
+    let b;
+    if (!offline) {
+      b = await game(browser, true, true);
+      await b.selectOption('#garage', '11');
+      await b.locator('#play').click();
+      await tick(b, 4);
+      await a.waitForFunction(() => [...__rw.others.values()].some((o) => o.car.userData.model === 11), null, {
+        polling: 80
+      });
+      await b.waitForFunction(
+        (id) => [...__rw.others.values()].some((o) => o.car.userData.model === id),
+        Number(process.env.CAR || 14),
+        { polling: 80 }
+      );
+      await tick(a, 4);
+      await tick(b, 4);
+      const old = await a.evaluate(() => [...__rw.others.values()][0].tx);
+      await b.keyboard.down('d');
+      await tick(b, 32);
+      await b.keyboard.up('d');
+      await a.waitForFunction((x) => Math.abs([...__rw.others.values()][0].tx - x) > 0.3, old, { polling: 80 });
+      console.log('Two clients exchanged model IDs and movement');
+    }
+    await drive(a);
+    console.log('Entered vehicle');
+    await shot(a, 'chase');
+    await a.keyboard.press('l');
+    await tick(a, 6);
+    if (b)
+      await b.waitForFunction(() => [...__rw.others.values()].some((o) => o.m === 1 && o.lights), null, {
+        polling: 80
+      });
+    if (!process.env.FLAT) {
+      await a.keyboard.press('b');
+      await tick(a, 6);
+      assert.ok(await a.evaluate(() => __rw.cockpit));
+      await shot(a, 'cockpit');
+    }
+    await a.keyboard.down('w');
+    await tick(a, 23);
+    await a.keyboard.up('w');
+    assert.ok(await a.evaluate(() => __rw.car.v > 0));
+    if (process.env.MOBILE) {
+      await a.locator('#jump').dispatchEvent('pointerdown', { pointerId: 71, pointerType: 'touch' });
+      await a.locator('#c').dispatchEvent('pointerup', { pointerId: 42, pointerType: 'touch' });
+      await tick(a, 35);
+      await a.locator('#jump').dispatchEvent('pointercancel', { pointerId: 71, pointerType: 'touch' });
+      console.log('Multi-touch brake sequence complete');
+    } else {
+      await a.keyboard.down('Space');
+      await tick(a, 35);
+      await a.keyboard.up('Space');
+    }
+    assert.equal(await a.evaluate(() => __rw.car.v), 0);
+    await a.keyboard.press('f');
+    await tick(a, 48);
+    assert.equal(await a.evaluate(() => __rw.mode), 'foot');
+    if (b) {
+      await b.close();
+      await a.waitForFunction(() => __rw.others.size === 0, null, { polling: 80 });
+    }
+    await a.evaluate(() => {
+      for (const k of __rw.pickups) {
+        __rw.P.x = k.x;
+        __rw.P.z = k.z;
+        window.stepGame(1, false);
+      }
+    });
+    assert.equal(await a.locator('#cnt').innerText(), '10/10');
+    await a.locator('#again').click();
+    await tick(a, 4);
+    assert.equal(await a.locator('#cnt').innerText(), '0/10');
+    console.log('Drive, lights, brake, exit, 10 pickups and restart OK');
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+})().catch((e) => {
+  console.error(String(e).slice(0, 600), e.stack?.slice(-480));
+  process.exitCode = 1;
+});

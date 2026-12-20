@@ -1,0 +1,96 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { validModel } from '../models.cjs';
+import { handling, integrate } from '../public/src/drive.mjs';
+import { qualitySettings } from '../public/src/atmosphere.mjs';
+import { connectPlayers } from '../public/src/multiplayer.mjs';
+import { cameraFraction, placePickups, project, compass, nearestPickup } from '../public/src/navigation.mjs';
+
+const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
+const ids = [
+  ...html
+    .split('<select id="garage">')[1]
+    .split('</select>')[0]
+    .matchAll(/value="(\d+)"/g)
+].map((m) => +m[1]);
+test('Garage, server and handling all agree', () => {
+  assert.equal(new Set(ids).size, 15);
+  for (let id = -1; id < 18; id++) {
+    assert.equal(validModel(id), ids.includes(id));
+    assert.equal(Boolean(handling[id]), validModel(id));
+  }
+  for (const id of [NaN, 1.5, Infinity, '12', null]) assert.equal(validModel(id), false);
+});
+for (const model of ids)
+  test('Throttle, brake, reverse and steering on vehicle ' + model, () => {
+    const c = { mesh: { userData: { model, two: model >= 12 } }, v: 0, h: 0, steer: 0, level: 0 };
+    function run(n, thr, turn, brake = false) {
+      for (let i = 0; i < n; i++) integrate(c, 1 / 60, thr, turn, brake, true);
+    }
+    run(300, 1, 0);
+    assert.ok(c.v > 4 && c.v <= handling[model][3] + 0.05);
+    run(80, 1, 1);
+    assert.ok(c.steer > 0 && Math.abs(c.h) <= Math.PI && Math.abs(c.lean) <= 0.55);
+    run(1000, 1, 0, true);
+    assert.equal(c.v, 0);
+    run(120, -1, 0);
+    assert.ok(c.v < 0);
+    run(150, 0, 0, true);
+    assert.equal(c.v, 0);
+  });
+test('A sharp turn cannot make the network yaw clip after many rotations', () => {
+  const c = { mesh: { userData: { model: 1 } }, v: 24, h: 3.13, steer: 0 };
+  for (let i = 0; i < 4000; i++) {
+    integrate(c, 0.03, 1, -1, false, true);
+    assert.ok(Math.abs(c.h) <= Math.PI);
+  }
+});
+test('Wall retracts the camera and low roofs do not', () => {
+  const box = { x0: -2, x1: 2, z0: 2, z1: 6, h: 4, pts: [-2, 2, 2, 2, 2, 6, -2, 6] };
+  const ray = (y) => cameraFraction({ x: 0, z: 0, y }, { x: 0, z: 8, y }, [box]);
+  assert.ok(ray(2) > 0 && ray(2) < 0.25);
+  assert.equal(ray(7), 1);
+});
+test('Compass and points follow camera heading', () => {
+  assert.equal(compass(...project(0, -1, 0)), '↑');
+  assert.equal(compass(...project(1, 0, Math.PI)), '←');
+  assert.equal(compass(...project(0, 1, Math.PI)), '↑');
+  assert.equal(compass(...project(-1, 0, Math.PI / 2)), '↑');
+});
+test('Pickups are separated, update nearest and stop when collected', () => {
+  const points = Array.from({ length: 120 }, (_, i) => ({ x: 25 + 5 * i, z: 0 }));
+  const picked = placePickups(points, { x: 0, z: 0 }, 10, () => 0.25);
+  assert.equal(picked.length, 10);
+  assert.equal(picked[0].x, 25);
+  assert.equal(new Set(picked.map((p) => p.x)).size, 10);
+  picked[0].got = true;
+  assert.ok(nearestPickup(picked, 0, 0).distance > 25);
+  picked.forEach((p) => (p.got = true));
+  assert.equal(nearestPickup(picked, 0, 0), null);
+});
+test('Lite disables the shadow pass and caps resolution', () => {
+  const lite = qualitySettings('lite', true, 3),
+    high = qualitySettings('high', false, 3);
+  assert.equal(lite.shadow, 0);
+  assert.ok(lite.ratio < high.ratio && lite.roads < high.roads);
+});
+test('Remote appearance updates, legacy model fallback and leaving', () => {
+  let disposed = 0;
+  const net = connectPlayers({
+    profile: () => null,
+    state: () => ({}),
+    status: () => {},
+    join: (p) => p,
+    remove: () => disposed++
+  });
+  const p = { id: 3, name: 'Player', c: 2, x: 0, z: 0 };
+  net.handle({ t: 'init', id: 4, players: [p] });
+  assert.equal(net.others.get(3).model, 2);
+  net.handle({ t: 'join', p: { ...p, model: 15 } });
+  assert.equal(net.others.get(3).model, 15);
+  assert.equal(disposed, 1);
+  net.handle({ t: 'leave', id: 3 });
+  assert.equal(net.others.size, 0);
+  assert.equal(disposed, 2);
+});

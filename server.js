@@ -11,9 +11,12 @@ const MAX_PLAYERS = 60;
 const MIME = {
   '.html': 'text/html; charset=utf-8',
   '.json': 'application/json',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.glb': 'model/gltf-binary',
   '.js': 'text/javascript',
   '.png': 'image/png',
-  '.ico': 'image/x-icon',
+  '.ico': 'image/x-icon'
 };
 
 /* ---------- static files (gzip cached) ---------- */
@@ -21,50 +24,85 @@ const gzCache = new Map();
 // OSM extracts around Kutchery Chowk. Keep the public map URL stable.
 const dataDir = path.join(__dirname, 'map-data');
 const files = fs.readdirSync(dataDir).sort();
-const readPart = name => JSON.parse(fs.readFileSync(path.join(dataDir, name), 'utf8'));
+const readPart = (name) => JSON.parse(fs.readFileSync(path.join(dataDir, name), 'utf8'));
 const city = readPart('base.json');
 for (const key of ['roads', 'buildings']) {
-  city[key] = files.filter(name => name.startsWith(key + '-') && name.endsWith('.json')).flatMap(readPart);
+  city[key] = files.filter((name) => name.startsWith(key + '-') && name.endsWith('.json')).flatMap(readPart);
 }
 if (!city.roads.length || !city.buildings.length) throw Error('Missing Ranchi map data');
 const mapBody = Buffer.from(JSON.stringify(city));
 const compressedMap = zlib.gzipSync(mapBody);
 function serve(req, res) {
   let p;
-  try { p = decodeURIComponent(req.url.split('?')[0]); } catch (e) { res.writeHead(400).end(); return; }
-  if (p === '/healthz') { res.writeHead(200).end('ok'); return; }
+  try {
+    p = decodeURIComponent(req.url.split('?')[0]);
+  } catch (e) {
+    res.writeHead(400).end();
+    return;
+  }
+  if (p === '/healthz') {
+    res.writeHead(200).end('ok');
+    return;
+  }
   if (p === '/ranchi_map.json') {
-    res.setHeader('Content-Type','application/json');
-    res.setHeader('Cache-Control','no-cache');
-    res.setHeader('Vary','Accept-Encoding');
+    res.setHeader('Content-Type', 'application/json');
+    res.setHeader('Cache-Control', 'no-cache');
+    res.setHeader('Vary', 'Accept-Encoding');
     if (/\bgzip\b/.test(req.headers['accept-encoding'] || '')) {
-      res.setHeader('Content-Encoding','gzip');
+      res.setHeader('Content-Encoding', 'gzip');
       return res.end(compressedMap);
     }
     return res.end(mapBody);
   }
   if (p === '/') p = '/index.html';
   const file = path.normalize(path.join(PUB, p));
-  if (!file.startsWith(PUB)) { res.writeHead(403).end(); return; }
+  if (!file.startsWith(PUB)) {
+    res.writeHead(403).end();
+    return;
+  }
   fs.stat(file, (err, st) => {
-    if (err || !st.isFile()) { res.writeHead(404).end('Not found'); return; }
+    if (err || !st.isFile()) {
+      res.writeHead(404).end('Not found');
+      return;
+    }
     const ext = path.extname(file);
     const headers = {
       'Content-Type': MIME[ext] || 'application/octet-stream',
-      'Cache-Control': ext === '.json' ? 'public, max-age=3600' : 'no-cache',
+      'Cache-Control': ext === '.json' ? 'public, max-age=3600' : 'no-cache'
     };
-    const wantsGz = /\bgzip\b/.test(req.headers['accept-encoding'] || '') && (ext === '.json' || ext === '.html');
-    const send = (buf) => { res.writeHead(200, headers); res.end(buf); };
+    const wantsGz =
+      /\bgzip\b/.test(req.headers['accept-encoding'] || '') &&
+      ['.json', '.html', '.css', '.mjs', '.js'].includes(ext);
+    const send = (buf) => {
+      res.writeHead(200, headers);
+      res.end(buf);
+    };
     fs.readFile(file, (e2, raw) => {
-      if (e2) { res.writeHead(500).end(); return; }
-      // index.html is stored as a fragment so it can also be published as an artifact
-      const body = ext === '.html' ? Buffer.from('<!doctype html><meta charset="utf-8">' + raw.toString()) : raw;
-      if (!wantsGz) { send(body); return; }
+      if (e2) {
+        res.writeHead(500).end();
+        return;
+      }
+      const body = raw;
+      if (!wantsGz) {
+        send(body);
+        return;
+      }
       const key = file + ':' + st.mtimeMs;
       const hit = gzCache.get(key);
       headers['Content-Encoding'] = 'gzip';
-      if (hit) { send(hit); return; }
-      zlib.gzip(body, (e3, z) => { if (e3) { delete headers['Content-Encoding']; send(body); return; } gzCache.set(key, z); send(z); });
+      if (hit) {
+        send(hit);
+        return;
+      }
+      zlib.gzip(body, (e3, z) => {
+        if (e3) {
+          delete headers['Content-Encoding'];
+          send(body);
+          return;
+        }
+        gzCache.set(key, z);
+        send(z);
+      });
     });
   });
 }
@@ -76,36 +114,78 @@ const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 1024 });
 const players = new Map(); // id -> state
 let nextId = 1;
 const dirty = new Set();
+const { validModel } = require('./models.cjs');
 
 const num = (v, lim) => (typeof v === 'number' && isFinite(v) ? Math.max(-lim, Math.min(lim, v)) : 0);
-const cleanName = (s) => String(s || 'Player').replace(/[^\p{L}\p{N} _.-]/gu, '').trim().slice(0, 14) || 'Player';
+const cleanName = (s) =>
+  String(s || 'Player')
+    .replace(/[^\p{L}\p{N} _.-]/gu, '')
+    .trim()
+    .slice(0, 14) || 'Player';
 
 wss.on('connection', (ws) => {
-  if (players.size >= MAX_PLAYERS) { ws.close(1013, 'full'); return; }
+  if (players.size >= MAX_PLAYERS) {
+    ws.close(1013, 'full');
+    return;
+  }
   const id = nextId++;
-  const me = { id, name: 'Player' + id, c: id % 8, x: 0, z: 0, h: 0, m: 0, v: 0 };
+  const me = {
+    id,
+    name: 'Player' + id,
+    c: id % 8,
+    model: id % 4,
+    actor: 0,
+    paint: 0,
+    y: 0,
+    steer: 0,
+    lights: false,
+    brake: false,
+    x: 0,
+    z: 0,
+    h: 0,
+    m: 0,
+    v: 0
+  };
   players.set(id, me);
   ws.isAlive = true;
-  ws.on('pong', () => { ws.isAlive = true; });
+  ws.on('pong', () => {
+    ws.isAlive = true;
+  });
 
   ws.send(JSON.stringify({ t: 'init', id, players: [...players.values()] }));
   broadcast({ t: 'join', p: me }, ws);
 
   ws.on('message', (data) => {
     let m;
-    try { m = JSON.parse(data); } catch (e) { return; }
+    try {
+      m = JSON.parse(data);
+    } catch (e) {
+      return;
+    }
+    if (!m || typeof m !== 'object') return;
     if (m.t === 'hello') {
       me.name = cleanName(m.name);
       me.c = Math.abs(parseInt(m.c, 10) || 0) % 8;
+      me.model = validModel(m.model) ? m.model : me.c % 4;
+      me.actor = Number.isInteger(m.actor) && m.actor >= 0 && m.actor < 4 ? m.actor : 0;
+      me.paint = Number.isInteger(m.paint) && m.paint >= 0 && m.paint < 4 ? m.paint : 0;
       broadcast({ t: 'join', p: me }, ws);
     } else if (m.t === 'st') {
-      me.x = num(m.x, 60000); me.z = num(m.z, 60000); me.h = num(m.h, 7);
-      me.m = m.m === 1 ? 1 : 0; me.v = num(m.v, 80);
+      me.x = num(m.x, 60000);
+      me.z = num(m.z, 60000);
+      me.h = num(m.h, 7);
+      me.m = m.m === 1 ? 1 : 0;
+      me.v = num(m.v, 80);
+      me.y = num(m.y, 190);
+      me.steer = num(m.steer, 0.7);
+      me.lights = m.lights === true;
+      me.brake = m.brake === true;
       dirty.add(id);
     }
   });
   ws.on('close', () => {
-    players.delete(id); dirty.delete(id);
+    players.delete(id);
+    dirty.delete(id);
     broadcast({ t: 'leave', id });
   });
   ws.on('error', () => {});
@@ -122,7 +202,19 @@ setInterval(() => {
   const p = [];
   for (const id of dirty) {
     const q = players.get(id);
-    if (q) p.push([q.id, +q.x.toFixed(2), +q.z.toFixed(2), +q.h.toFixed(3), q.m, +q.v.toFixed(1)]);
+    if (q)
+      p.push([
+        q.id,
+        +q.x.toFixed(2),
+        +q.z.toFixed(2),
+        +q.h.toFixed(3),
+        q.m,
+        +q.v.toFixed(1),
+        +q.y.toFixed(2),
+        +q.steer.toFixed(2),
+        q.lights,
+        q.brake
+      ]);
   }
   dirty.clear();
   if (p.length) broadcast({ t: 'tick', p });
@@ -131,8 +223,12 @@ setInterval(() => {
 // drop dead connections
 setInterval(() => {
   for (const c of wss.clients) {
-    if (c.isAlive === false) { c.terminate(); continue; }
-    c.isAlive = false; c.ping();
+    if (c.isAlive === false) {
+      c.terminate();
+      continue;
+    }
+    c.isAlive = false;
+    c.ping();
   }
 }, 25000);
 
