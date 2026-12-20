@@ -77,7 +77,7 @@ export function createStreetView({ scene, makeCar, releaseVehicle, makeHuman, sw
     });
     shade(car, model.W * 1.2, model.L * 1.1, 0.096);
     group.add(car);
-    return { mesh: car, wheels, lamps, r: model.r };
+    return { model: models[k], paintIndex: paints[k], mesh: car, wheels, lamps, r: model.r };
   }
   function person(i) {
     const mesh = makeHuman(shirts[i % shirts.length], skins[i % skins.length]);
@@ -126,6 +126,8 @@ export function createStreetView({ scene, makeCar, releaseVehicle, makeHuman, sw
     group.visible = !hidden;
     if (hidden) return;
     renderPool(fleet, life.cars, vehicle, (slot, car) => {
+      car.model = slot.model;
+      car.paintIndex = slot.paintIndex;
       slot.lamps.material = lights[Number(car.brake)];
       for (const wheel of slot.wheels) wheel.rotation.x = car.travelled / slot.r;
     });
