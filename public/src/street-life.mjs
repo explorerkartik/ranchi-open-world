@@ -232,7 +232,7 @@ function curb(lane, along, side) {
 }
 
 export function newWalker(lane, fraction, random, id) {
-  const side = lane.road.width / 2 + 0.52, along = lane.length * fraction;
+  const side = lane.road.width / 2 + (lane.road.cls!==undefined && (lane.road.cls!==4 || lane.road.templeLane) ? 1.39 : .52), along = lane.length * fraction;
   const dir = random() < 0.5 ? 1 : -1;
   return {
     ...curb(lane, along, side), lane, along, side, home: side, dir, id,
@@ -243,6 +243,11 @@ export function newWalker(lane, fraction, random, id) {
 
 export function walkNPC(p, dt, vehicles, clear) {
   if (!(dt > 0)) return;
+  if (p.down > 0) {
+    p.down = Math.max(0, p.down - dt);
+    if (!p.down) p.escape = 1.25;
+    return;
+  }
   const lane = p.lane;
   p.escape = Math.max(0, p.escape - dt);
   p.rest = Math.max(0, p.rest - dt);
@@ -253,6 +258,14 @@ export function walkNPC(p, dt, vehicles, clear) {
     const speed = Math.abs(c.v), dir = Math.sign(c.v);
     const ahead = (x * Math.sin(c.h) + z * Math.cos(c.h)) * dir;
     const lateral = Math.abs(x * Math.cos(c.h) - z * Math.sin(c.h));
+    if (speed > 0.6 && ahead >= -speed * dt && ahead <= (c.halfLength || 2.16) + 0.22 &&
+        lateral <= (c.halfWidth || 0.9) + 0.2) {
+      p.down = 4;
+      p.playerHit = !!c.player;
+      p.v = 0;
+      p.h = c.h + (dir < 0 ? Math.PI : 0);
+      return;
+    }
     if (Math.hypot(x, z) < 2.85 ||
         (speed > 0.7 && ahead > -1 && ahead < 3 + speed * 1.35 && lateral < 2.1)) {
       p.escape = 1.25;
