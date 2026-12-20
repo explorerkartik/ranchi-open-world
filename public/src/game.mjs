@@ -1,4 +1,4 @@
-import { combineRoads } from './corridors.mjs';
+import { combineRoads, streetWidths } from './corridors.mjs';
 import { contourFixes, businessIDs, fuelStops, roadNames, buildingUses, buildingContours } from './city-data.mjs';
 import { integrate } from './drive.mjs';
 import { CARCOL, createGarage } from './vehicles.mjs';
@@ -10,7 +10,7 @@ import { connectPlayers } from './multiplayer.mjs';
 import { createVehicleAudio } from './vehicle-audio.mjs';
 import { createStreetLife, hitsTraffic } from './street-life.mjs';
 import { createStreetView, drawStreetLife } from './street-view.mjs';
-import { medianRuns, medianContact, nearFootprint, clearCantilever, findRoadsidePosition, signalLayout, signalPositions } from './roadside.mjs';
+import { medianAtLevel, medianRuns, medianContact, nearFootprint, clearCantilever, findRoadsidePosition, signalLayout, signalPositions } from './roadside.mjs';
 
 const vehicleAudio = createVehicleAudio();
 // A pointer-up/click or keyboard event unlocks audio on touch and desktop browsers.
@@ -437,7 +437,7 @@ var CH = 250,
   bmap = new Map(),
   waterPolys = [],
   bounds = { x0: 1e9, x1: -1e9, z0: 1e9, z1: -1e9 };
-var ROADW = [10, 10, 9, 8, 6],
+var ROADW = streetWidths,
   ROADY = [0.05, 0.045, 0.04, 0.035, 0.03];
 var ROADC = [
   [0.272, 0.272, 0.275],
@@ -535,7 +535,7 @@ function prepare(m) {
   // Continuous slopes on consecutive mapped bridge spans.
   const ends = new Map();
   for (let r of m.roads)
-    if (r[3]) {
+    if (r[3] && r[2].length) {
       let p = r[2];
       for (let a of [p.slice(0, 2), p.slice(-2)]) ends.set(a.join(), 1 + (ends.get(a.join()) || 0));
     }
@@ -948,6 +948,7 @@ function nearestRoad(x, z, range) {
           bd = d;
           var l2 = Math.sqrt(L);
           best = {
+            cls: s.cls,
             streetName: s.streetName,
             width: s.width,
             x: px,
@@ -1047,6 +1048,44 @@ function buildRoads(i, j, details = true) {
   const white = [0.93, 0.91, 0.81],
     black = [0.09, 0.1, 0.12],
     gold = [1, 0.68, 0.14];
+  function divider(s,h,point,strip) {
+    const width = s.width;
+    for (const {a,b} of roadRuns(s)) {
+      function block(start,end,half,low,high,color,top=color) {
+        for (const k of [-half,half]) strip(start,end,k,k,h+low,h+high,color);
+        for (const t of [start,end]) strip(t,t,-half,half,h+low,h+high,color);
+        strip(start,end,-half,half,h+high,h+high,top);
+      }
+      for (const side of [-1,1]) {
+        const edge = side*(width/2-0.26);
+        if (s.y1 == null) strip(a,b,edge,edge+side*0.15,h+0.012,h+0.012,white);
+        strip(a,b,side*0.48,side*0.64,h+0.013,h+0.013,white);
+      }
+      const pieces = Math.max(1,Math.round((b-a)/1.1));
+      for (let k=0; k<pieces; k++) {
+        const u = a+k*(b-a)/pieces, v = a+(k+1)*(b-a)/pieces;
+        const dark = k%2===0;
+        for (const w of [-0.37,0.37]) strip(u,v,w,w,h,h+0.29,dark?black:white);
+        strip(u,v,-0.37,0.37,h+0.29,h+0.29,dark?[0.14,0.15,0.16]:white);
+      }
+      for (const t of [a,b]) strip(t,t,-0.37,0.37,h,h+0.29,white);
+      if (!details) continue;
+      const steel = [0.065,0.074,0.085], cap = [0.23,0.25,0.27];
+      const panels = Math.ceil((b-a)/3.2);
+      for (let k=0; k<=panels; k++) {
+        const t = a+0.08+(b-a-0.16)*k/panels;
+        block(t-0.055,t+0.055,0.055,0.29,1.29,steel,cap);
+        block(t-0.08,t+0.08,0.08,0.29,0.4,cap);
+        block(t-0.07,t+0.07,0.07,1.24,1.29,cap);
+      }
+      for (const y of [0.39,1.24]) block(a,b,0.036,y,y+0.05,steel,cap);
+      const repeats = Math.max(1,Math.round((b-a)/0.16));
+      for (const [u,v] of [[0,0],[1,0],[1,1],[0,0],[1,1],[0,1]]) {
+        panelsPos.push(...point(u?b:a,0,h+0.44+0.8*v));
+        panelsUV.push(u*repeats,v);
+      }
+    }
+  }
   for (let s of l) {
     let { x1, z1, x2, z2, width } = s,
       h = ROADY[s.cls],
@@ -1070,7 +1109,16 @@ function buildRoads(i, j, details = true) {
         face(A, C, D, color);
       }
       band(-w, w, 0, 0, c);
-      band(-0.09, 0.09, 0.018, 0.018, white);
+      if (s.ring) band(-0.09, 0.09, 0.018, 0.018, white);
+      else {
+        const onDeck = (t,w,height) => edge(t/L,w,height);
+        divider(s,0,onDeck,(a,b,w,v,low,high,color) => {
+          const A=onDeck(a,w,low), B=onDeck(b,w,low);
+          const C=onDeck(b,v,high), D=onDeck(a,v,high);
+          face(A,B,C,color);
+          face(A,C,D,color);
+        });
+      }
       for (let k of [-1, 1]) {
         band(k * (w - 0.55), k * (w - 0.4), 0.02, 0.02, white);
         band(k * w, k * w, -0.55, 0.77, [0.48, 0.48, 0.46]);
@@ -1129,11 +1177,11 @@ function buildRoads(i, j, details = true) {
       face(A, C, D, c);
     }
     // Keep paved shoulders continuous into the drain covers.
-    if (width >= 8)
+    if (s.cls !== 4)
       for (let side of [-1, 1])
         strip(0, d, side * (width / 2 + 0.73), side * (width / 2 + 1.85), 0.015, 0.015, [0.45, 0.41, 0.36]);
     let junction = squares.find((q) => distanceTo(s, q.x, q.z) < q.radius + 16);
-    if (details && !junction && width >= 8 && d > 16) {
+    if (details && !junction && s.cls !== 4 && d > 16) {
       // Tapered street lamps and roadside planting, batched with the road.
       for (let side of [-1, 1]) {
         let t = d * (side === 1 ? 0.29 : 0.75),
@@ -1196,48 +1244,7 @@ function buildRoads(i, j, details = true) {
               );
         }
       }
-    const runs = width >= 8 ? roadRuns(s) : [];
-    if (width < 8 && !junction) {
-      for (const side of [-1,1]) {
-        const edge = side*(width/2-0.25);
-        strip(0,d,edge,edge+side*0.12,h+0.012,h+0.012,white);
-      }
-    }
-    for (const {a,b} of runs) {
-      function block(start,end,half,low,high,color,top=color) {
-        for (const k of [-half,half]) strip(start,end,k,k,h+low,h+high,color);
-        for (const t of [start,end]) strip(t,t,-half,half,h+low,h+high,color);
-        strip(start,end,-half,half,h+high,h+high,top);
-      }
-      for (const side of [-1,1]) {
-        const edge = side*(width/2-0.26);
-        strip(a,b,edge,edge+side*0.15,h+0.012,h+0.012,white);
-        strip(a,b,side*0.48,side*0.64,h+0.013,h+0.013,white);
-      }
-      const pieces = Math.max(1,Math.round((b-a)/1.1));
-      for (let k=0; k<pieces; k++) {
-        const u = a+k*(b-a)/pieces, v = a+(k+1)*(b-a)/pieces;
-        const dark = k%2===0;
-        for (const w of [-0.37,0.37]) strip(u,v,w,w,h,h+0.29,dark?black:white);
-        strip(u,v,-0.37,0.37,h+0.29,h+0.29,dark?[0.14,0.15,0.16]:white);
-      }
-      for (const t of [a,b]) strip(t,t,-0.37,0.37,h,h+0.29,white);
-      if (!details) continue;
-      const steel = [0.065,0.074,0.085], cap = [0.23,0.25,0.27];
-      const panels = Math.ceil((b-a)/3.2);
-      for (let k=0; k<=panels; k++) {
-        const t = a+0.08+(b-a-0.16)*k/panels;
-        block(t-0.055,t+0.055,0.055,0.29,1.29,steel,cap);
-        block(t-0.08,t+0.08,0.08,0.29,0.4,cap);
-        block(t-0.07,t+0.07,0.07,1.24,1.29,cap);
-      }
-      for (const y of [0.39,1.24]) block(a,b,0.036,y,y+0.05,steel,cap);
-      const repeats = Math.max(1,Math.round((b-a)/0.16));
-      for (const [u,v] of [[0,0],[1,0],[1,1],[0,0],[1,1],[0,1]]) {
-        panelsPos.push(...point(u?b:a,0,h+0.44+0.8*v));
-        panelsUV.push(u*repeats,v);
-      }
-    }
+    divider(s,h,point,strip);
     if (s.circle && !junction) {
       let [x, z, r] = s.circle;
       disk(x, z, r, 0.09, white, 40);
@@ -1595,7 +1602,7 @@ function updateChunks(px, pz, budget) {
     }
   });
 }
-function collideBoxes(x, z, rad, out) {
+function collideBoxes(x, z, rad, out, level = 0) {
   var ci = Math.floor(x / CH),
     cj = Math.floor(z / CH),
     hit = false;
@@ -1633,15 +1640,23 @@ function collideBoxes(x, z, rad, out) {
         }
       }
     }
+  out.hit = hit;
+  return collideMedian(x,z,rad,out,level);
+}
+function collideMedian(x,z,rad,out,level) {
   for (const road of nearby(x,z)) {
-    if (road.width < 8 || distanceTo(road,x,z) > rad+0.38) continue;
+    if (distanceTo(road,x,z) > rad+0.38 || !medianAtLevel(road,x,z,level)) continue;
     const pushed = medianContact(road,roadRuns(road),x,z,rad);
     if (pushed) {
       [x,z] = pushed;
-      hit = true;
+      out.hit = true;
     }
   }
-  out.hit = hit;
+  if (level > 1) {
+    out.x=x;
+    out.z=z;
+    return out;
+  }
   return siteCollision(x, z, rad, out);
 }
 
@@ -3049,7 +3064,7 @@ function roadGuides(m) {
   // Keep route signs. Add separate, outward-facing advertising frames in
   // open verges only, checking both ends and the full span against facades.
   for (const s of edges) {
-    if (s.round || s.y1 != null || s.width < 8) continue;
+    if (s.round || s.y1 != null || s.cls === 4) continue;
     const len = Math.hypot(s.x2-s.x1,s.z2-s.z1);
     if (len < 12) continue;
     const x = (s.x1+s.x2)/2, z = (s.z1+s.z2)/2;
@@ -4158,9 +4173,8 @@ function updateCar(dt, thr, st, brake) {
   }
   if (car.level > 1) {
     tmp.hit = false;
-    tmp.x = nx;
-    tmp.z = nz;
-  } else collideBoxes(nx, nz, c.mesh.userData.two ? 0.42 : 1.02, tmp);
+    collideMedian(nx,nz,c.mesh.userData.two ? 0.42 : 1.02,tmp,car.level);
+  } else collideBoxes(nx, nz, c.mesh.userData.two ? 0.42 : 1.02, tmp, car.level);
   if (car.level > 0.85 && deck(nx, nz, car.level) === 0) {
     nx = c.x;
     nz = c.z;
@@ -4338,7 +4352,7 @@ function walkClear({ x, z }) {
   if (tile.footprints.some((b) => nearFootprint(x, z, 0.38, b)) ||
       tile.poles.some((p) => Math.hypot(x - p.x, z - p.z) < 0.55)) return false;
   for (const s of nearby(x, z)) {
-    if (s.width < 8 || s.round || s.y1 != null) continue;
+    if (s.cls === 4 || s.round || s.y1 != null) continue;
     const dx = s.x2 - s.x1, dz = s.z2 - s.z1, length = Math.hypot(dx, dz);
     if (length <= 16) continue;
     for (const sign of [-1, 1]) {
@@ -4415,7 +4429,7 @@ function drawStreet(px, pz) {
       });
       (segs.get(key) || []).forEach(function (r) {
         g.strokeStyle = r.ring ? '#398aa5' : '#626a7d';
-        g.lineWidth = ROADW[r.cls] || 6;
+        g.lineWidth = r.width;
         g.beginPath();
         g.moveTo(r.x1, r.z1);
         g.lineTo(r.x2, r.z2);
@@ -5039,7 +5053,7 @@ function updateLoc(x, z) {
       : road
         ? road.width >= 9
           ? 'Main road'
-          : road.width >= 8
+          : road.width >= 8 && road.cls !== 4
             ? 'City road'
             : 'Local street'
         : 'Off road';
@@ -5345,7 +5359,7 @@ function frame(now) {
           nx = P.x;
           nz = P.z;
         } else {
-          collideBoxes(nx, nz, 0.6, tmp);
+          collideBoxes(nx, nz, 0.6, tmp, P.level);
           nx = tmp.x;
           nz = tmp.z;
           if (car.present) [nx, nz] = blockVehicle(nx, nz, car.x, car.z, car.h, car.mesh);

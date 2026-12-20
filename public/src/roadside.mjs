@@ -53,17 +53,18 @@ export function signalPositions(side) {
 
 // The same intervals drive both the visible barrier and physical clearance.
 export function medianRuns(s, squares, nearby, distanceTo) {
-  if (s.width < 8 || s.round || s.circle || s.y1 != null) return [];
+  if (s.width < 8 || s.round || s.circle || (s.ring && s.y1 != null)) return [];
   const length = Math.hypot(s.x2-s.x1, s.z2-s.z1);
   if (length < 0.2) return [];
   const dx = (s.x2-s.x1)/length, dz = (s.z2-s.z1)/length;
-  const junctions = squares.filter(q => distanceTo(s,q.x,q.z) < q.radius+13);
+  const bridge = s.y1 != null;
+  const junctions = bridge ? [] : squares.filter(q => distanceTo(s,q.x,q.z) < q.radius+13);
   const runs = [], n = Math.ceil(length/3);
   for (let i=0; i<n; i++) {
     const a = length*i/n, b = length*(i+1)/n, t = (a+b)/2;
     const x = s.x1+t*dx, z = s.z1+t*dz;
     if (junctions.some(q => Math.hypot(x-q.x,z-q.z) < q.radius+10)) continue;
-    if (nearby(x,z).some(r => r !== s && r.y1 == null &&
+    if (nearby(x,z).some(r => r !== s && (r.y1 != null) === bridge &&
       Math.abs((r.x2-r.x1)*dz-(r.z2-r.z1)*dx) > 0.23*Math.hypot(r.x2-r.x1,r.z2-r.z1) &&
       distanceTo(r,x,z) < r.width/2+3)) continue;
     const last = runs.at(-1);
@@ -80,4 +81,12 @@ export function medianContact(s, runs, x, z, radius) {
     const gap = radius+0.37;
     if (d < gap) return [s.x1+t*dx+gap*(d>1e-6 ? u/d : dz), s.z1+t*dz+gap*(d>1e-6 ? v/d : -dx)];
   }
+}
+
+// A street below a flyover must not collide with the raised divider.
+export function medianAtLevel(s,x,z,level) {
+  if (s.y1 == null) return level <= 0.85;
+  const dx=s.x2-s.x1, dz=s.z2-s.z1;
+  const t=Math.max(0,Math.min(1,((x-s.x1)*dx+(z-s.z1)*dz)/(dx*dx+dz*dz || 1)));
+  return Math.abs(s.y1+(s.y2-s.y1)*t-level) <= 0.85;
 }

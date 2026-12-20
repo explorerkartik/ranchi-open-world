@@ -19,9 +19,17 @@ function measure(p) {
 }
 
 export function combineRoads(roads,names) {
+  // Resolve main routes first so new local-street and bridge joins never
+  // move an existing Ring Road vertex.
+  return pairWays(pairWays(roads,names,false),names,true);
+}
+
+function pairWays(roads,names,localPass) {
   const bins=new Map(), moved=new Map(), paired=new Set(), centers=new Map();
   const key=(x,z)=>Math.floor(x/20)+','+Math.floor(z/20);
-  const eligible=r=>r[0]<=3 && !r[3] && r[2].length>=4;
+  const eligible=r=>r[2].length>=4 && (localPass
+    ? !r[1] && (r[0]===4 || r[3])
+    : !r[3] && r[0]<=3);
   roads.forEach((r,i)=>{
     if (!eligible(r)) return;
     const p=r[2], id=key(p.at(-2),p.at(-1));
@@ -37,8 +45,9 @@ export function combineRoads(roads,names) {
     for (const x of [-20,0,20]) for (const z of [-20,0,20])
       for (const j of bins.get(key(p[0]+x,p[1]+z)) || []) {
         if (j<=i || paired.has(j) || roads[j][0]!==r[0] || roads[j][1]!==r[1]) continue;
+        if (!!roads[j][3] !== !!r[3]) continue;
         if (names[i] && names[j] && names[i]!==names[j]) continue;
-        const q=roads[j][2], limit=r[1] || names[i] && names[i]===names[j] ? 20 : 13;
+        const q=roads[j][2], limit=r[0]===4 ? 7 : (r[1] || names[i] && names[i]===names[j] ? 20 : 13);
         if (Math.hypot(p[0]-q.at(-2),p[1]-q.at(-1))>limit ||
             Math.hypot(p.at(-2)-q[0],p.at(-1)-q[1])>limit) continue;
         const b=measure(q);
@@ -78,7 +87,8 @@ export function combineRoads(roads,names) {
   });
   // Retain source indices used by the street name table.
   return roads.map((r,i)=>{
-    if (paired.has(i)) return [r[0],r[1],centers.get(i) || []];
+    if (localPass && r[1]) return r;
+    if (paired.has(i)) return [r[0],r[1],centers.get(i) || [],...(r[3] ? [r[3]] : [])];
     if (r[3]) return r;
     const p=r[2], out=[];
     for (let k=0;k<p.length;k+=2) {
@@ -88,3 +98,6 @@ export function combineRoads(roads,names) {
     return [r[0],r[1],out];
   });
 }
+
+// Metres across both travel lanes, including the central kerb.
+export const streetWidths = Object.freeze([10, 10, 9, 8, 8]);
