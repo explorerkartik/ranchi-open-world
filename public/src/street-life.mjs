@@ -279,6 +279,8 @@ export function walkNPC(p, dt, vehicles, clear) {
   Object.assign(p, next, { along, side: offset });
 }
 
+// Medium ambient traffic, independent of pedestrians and online players.
+const trafficLimit = lite => lite ? 7 : 12;
 export function createStreetLife({ getRoads, squares, clear, random = Math.random }) {
   let network, center, nextId = 0, refill = 0;
   const cars = [], walkers = [];
@@ -289,7 +291,7 @@ export function createStreetLife({ getRoads, squares, clear, random = Math.rando
   }
   function populate(focus, visitors, lite, fresh) {
     const candidates = network.lanes.filter((l) => l.length > 5 && distance(l.a, focus) < 164);
-    const maxCars = lite ? 10 : 18, maxPeople = lite ? 12 : 22;
+    const maxCars = trafficLimit(lite), maxPeople = lite ? 12 : 22;
     // Sample by road length, then bias the initial view towards the player.
     const options = [];
     for (const lane of candidates) {
@@ -340,7 +342,7 @@ export function createStreetLife({ getRoads, squares, clear, random = Math.rando
         for (let i = list.length - 1; i >= 0; i--)
           if (distance(list[i], focus) > (list === cars ? 175 : 125)) list.splice(i, 1);
       }
-      if (cars.length < (lite ? 10 : 18) || walkers.length < (lite ? 12 : 22))
+      if (cars.length < (trafficLimit(lite)) || walkers.length < (lite ? 12 : 22))
         populate(focus, visitors, lite, fresh);
       refill = 0.7;
     }
