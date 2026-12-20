@@ -162,3 +162,19 @@ test('Roadside board clearance detects walls at the pole and along the overhead 
   assert.ok(p && p.side === 1 && p.px > 5);
   assert.equal(findRoadsidePosition({ x: 0, z: 0, dx: 0, dz: 1, width: 10 }, () => false), null);
 });
+
+import { medianRuns, medianContact } from '../public/src/roadside.mjs';
+test('raised medians share physical and visible gaps at crossings and chowks', () => {
+  const s = {x1:0,z1:0,x2:120,z2:0,width:8};
+  const cross = {x1:30,z1:-20,x2:30,z2:20,width:10};
+  const runs = medianRuns(s,[{x:90,z:0,radius:8}],()=>[s,cross],
+    (r,x,z) => r===cross ? Math.abs(x-30) : Math.abs(z));
+  assert.equal(runs.length,3);
+  for (const x of [30,90]) assert.equal(medianContact(s,runs,x,0,1),undefined);
+  assert.deepEqual(medianContact(s,runs,10,-0.6,1),[10,-1.37]);
+  assert.equal(medianContact(s,runs,10,1.9,1),undefined);
+});
+test('no central barrier across roundabouts, bridges or narrow lanes', () => {
+  for (const attrs of [{round:true},{width:6},{y1:2},{circle:[0,0,3]}])
+    assert.deepEqual(medianRuns({width:12,...attrs},[],()=>[],()=>0),[]);
+});

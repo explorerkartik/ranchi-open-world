@@ -9,7 +9,7 @@ import { connectPlayers } from './multiplayer.mjs';
 import { createVehicleAudio } from './vehicle-audio.mjs';
 import { createStreetLife, hitsTraffic } from './street-life.mjs';
 import { createStreetView, drawStreetLife } from './street-view.mjs';
-import { nearFootprint, clearCantilever, findRoadsidePosition, signalLayout, signalPositions } from './roadside.mjs';
+import { medianRuns, medianContact, nearFootprint, clearCantilever, findRoadsidePosition, signalLayout, signalPositions } from './roadside.mjs';
 
 const vehicleAudio = createVehicleAudio();
 // A pointer-up/click or keyboard event unlocks audio on touch and desktop browsers.
@@ -984,9 +984,43 @@ function quadStrip(pos, col, nor, x1, z1, x2, z2, w, y, c) {
     nor.push(0, 1, 0);
   }
 }
+const medianCache = new WeakMap();
+function roadRuns(s) {
+  if (!medianCache.has(s)) medianCache.set(s, medianRuns(s, squares, nearby, distanceTo));
+  return medianCache.get(s);
+}
+
+// One shared cutout pattern per city, with solid 3D posts and rails.
+// The two rings and narrow central picket repeat every 16 cm.
+let ironMaterial;
+function ironPanels(positions, uvs) {
+  if (!ironMaterial) {
+    const map = canvasTex(64, 320, c => {
+      c.lineWidth = 7;
+      c.strokeStyle = '#525960';
+      c.fillStyle = '#747b80';
+      c.fillRect(29, 64, 6, 192);
+      for (const y of [32,288]) {
+        c.beginPath();
+        c.arc(32,y,29,0,Math.PI*2);
+        c.stroke();
+        c.fillRect(0,y===32?60:254,64,6);
+      }
+    });
+    ironMaterial = new THREE.MeshBasicMaterial({map, side:THREE.DoubleSide, alphaTest:0.35});
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+  geometry.setAttribute('uv',new THREE.Float32BufferAttribute(uvs,2));
+  const mesh = new THREE.Mesh(geometry, ironMaterial);
+  mesh.name = 'Bariatu ironwork';
+  return mesh;
+}
+
 function buildRoads(i, j, details = true) {
   var l = segs.get(ck(i, j));
   if (!l) return null;
+  const panelsPos = [], panelsUV = [];
   var pos = [],
     col = [],
     nor = [];
@@ -1161,76 +1195,49 @@ function buildRoads(i, j, details = true) {
               );
         }
       }
-    if (width < 8) continue;
-    for (let a = 0; a < d; a += 3) {
-      let b = Math.min(a + 3, d),
-        [x, _, z] = point((a + b) / 2, 0, h);
-      if (junction && Math.hypot(x - junction.x, z - junction.z) < junction.radius + 10) continue;
-      if (
-        nearby(x, z).some(
-          (r) =>
-            r !== s &&
-            Math.abs((r.x2 - r.x1) * dz - (r.z2 - r.z1) * dx) > 0.23 * Math.hypot(r.x2 - r.x1, r.z2 - r.z1) &&
-            distanceTo(r, x, z) < r.width / 2 + 3
-        )
-      )
-        continue;
-      for (let side of [-1, 1]) {
-        let edge = side * (width / 2 - 0.34);
-        strip(a, b, edge, edge + 0.11, h + 0.012, h + 0.012, white);
-        if (width >= 12) {
-          strip(a, b, side * 0.26, side * 0.18, h, h + 0.24, a % 6 ? black : gold);
-          if (a % 6 === 0) strip(a, b, (side * width) / 4, (side * width) / 4 + 0.12, h + 0.013, h + 0.013, white);
-        }
+    const runs = width >= 8 ? roadRuns(s) : [];
+    if (width < 8 && !junction) {
+      for (const side of [-1,1]) {
+        const edge = side*(width/2-0.25);
+        strip(0,d,edge,edge+side*0.12,h+0.012,h+0.012,white);
       }
-      if (details && width >= 12 && b - a > 0.24) {
-        let steel = [0.42, 0.46, 0.5],
-          shine = [0.78, 0.81, 0.84];
-        // Ornamental iron railing: rectangular frame, closely spaced vertical rods and pointed oval finials.
-        function ironBar(t0, t1, w0, w1, y0, y1) {
-          strip(t0, t1, w0, w0, h + y0, h + y1, steel);
-          strip(t0, t1, w1, w1, h + y0, h + y1, steel);
-          strip(t0, t0, w0, w1, h + y0, h + y1, steel);
-          strip(t1, t1, w0, w1, h + y0, h + y1, steel);
-          strip(t0, t1, w0, w1, h + y1, h + y1, shine);
-        }
-        ironBar(a, Math.min(a + 0.09, b), -0.045, 0.045, 0.24, 1.13);
-        ironBar(a, b, -0.035, 0.035, 0.36, 0.42);
-        ironBar(a, b, -0.035, 0.035, 0.91, 0.97);
-        let count = Math.max(1, Math.floor((b - a) / (compact ? 0.65 : 0.39)));
-        for (let k = 0; k < count; k++) {
-          let t = a + ((k + 0.5) * (b - a)) / count;
-          ironBar(t - 0.019, t + 0.019, -0.019, 0.019, 0.42, 1.04);
-          // Four faces preserve the iron finial silhouette at street scale.
-          const tip = point(t, 0, h + 1.17);
-          {
-            face(point(t - 0.048, 0, h + 1.016), point(t + 0.048, 0, h + 1.016), tip, steel);
-            face(point(t, -0.048, h + 1.016), point(t, 0.048, h + 1.016), tip, shine);
-          }
-        }
-        for (let k = 1; k < 4; k++) {
-          let t = a + ((b - a) * k) / 4;
-          for (let side of [-1, 1]) {
-            let base = point(t, side * 0.12, h + 0.25);
-            for (let q of [-1, 1])
-              face(
-                base,
-                point(t + q * 0.41, side * 0.26, h + 0.52),
-                point(t, side * 0.11, h + 0.61),
-                q < 0 ? [0.08, 0.4, 0.1] : [0.21, 0.56, 0.13]
-              );
-            let petal = k % 2 ? [1, 0.28, 0.08] : [1, 0.82, 0.09];
-            face(
-              point(t - 0.14, side * 0.14, h + 0.49),
-              point(t + 0.14, side * 0.14, h + 0.49),
-              point(t, side * 0.18, h + 0.68),
-              petal
-            );
-          }
-        }
+    }
+    for (const {a,b} of runs) {
+      function block(start,end,half,low,high,color,top=color) {
+        for (const k of [-half,half]) strip(start,end,k,k,h+low,h+high,color);
+        for (const t of [start,end]) strip(t,t,-half,half,h+low,h+high,color);
+        strip(start,end,-half,half,h+high,h+high,top);
       }
-      if (width >= 12) strip(a, b, -0.18, 0.18, h + 0.24, h + 0.24, a % 6 ? black : gold);
-      else if (a % 6 === 0) strip(a, b, -0.07, 0.07, h + 0.014, h + 0.014, white);
+      for (const side of [-1,1]) {
+        const edge = side*(width/2-0.26);
+        strip(a,b,edge,edge+side*0.15,h+0.012,h+0.012,white);
+        strip(a,b,side*0.48,side*0.64,h+0.013,h+0.013,white);
+        if (width >= 12) for (let t=a; t<b; t+=6)
+          strip(t,Math.min(t+3,b),side*width/4,side*(width/4+0.12),h+0.014,h+0.014,white);
+      }
+      const pieces = Math.max(1,Math.round((b-a)/1.1));
+      for (let k=0; k<pieces; k++) {
+        const u = a+k*(b-a)/pieces, v = a+(k+1)*(b-a)/pieces;
+        const dark = k%2===0;
+        for (const w of [-0.37,0.37]) strip(u,v,w,w,h,h+0.29,dark?black:white);
+        strip(u,v,-0.37,0.37,h+0.29,h+0.29,dark?[0.14,0.15,0.16]:white);
+      }
+      for (const t of [a,b]) strip(t,t,-0.37,0.37,h,h+0.29,white);
+      if (!details) continue;
+      const steel = [0.065,0.074,0.085], cap = [0.23,0.25,0.27];
+      const panels = Math.ceil((b-a)/3.2);
+      for (let k=0; k<=panels; k++) {
+        const t = a+0.08+(b-a-0.16)*k/panels;
+        block(t-0.055,t+0.055,0.055,0.29,1.29,steel,cap);
+        block(t-0.08,t+0.08,0.08,0.29,0.4,cap);
+        block(t-0.07,t+0.07,0.07,1.24,1.29,cap);
+      }
+      for (const y of [0.39,1.24]) block(a,b,0.036,y,y+0.05,steel,cap);
+      const repeats = Math.max(1,Math.round((b-a)/0.16));
+      for (const [u,v] of [[0,0],[1,0],[1,1],[0,0],[1,1],[0,1]]) {
+        panelsPos.push(...point(u?b:a,0,h+0.44+0.8*v));
+        panelsUV.push(u*repeats,v);
+      }
     }
     if (s.circle && !junction) {
       let [x, z, r] = s.circle;
@@ -1258,6 +1265,7 @@ function buildRoads(i, j, details = true) {
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   g.computeVertexNormals();
   let road = new THREE.Mesh(g, roadMat);
+  if (panelsPos.length) road.add(ironPanels(panelsPos, panelsUV));
   road.receiveShadow = true;
   return road;
 }
@@ -1534,6 +1542,7 @@ function disposeMesh(m) {
     m.material.dispose();
   }
   scene.remove(m);
+  for (const child of m.children) if (child.name === "Bariatu ironwork") child.geometry.dispose();
   m.geometry.dispose();
 }
 function updateChunks(px, pz, budget) {
@@ -1625,6 +1634,14 @@ function collideBoxes(x, z, rad, out) {
         }
       }
     }
+  if (!flat) for (const road of nearby(x,z)) {
+    if (road.width < 8 || distanceTo(road,x,z) > rad+0.38) continue;
+    const pushed = medianContact(road,roadRuns(road),x,z,rad);
+    if (pushed) {
+      [x,z] = pushed;
+      hit = true;
+    }
+  }
   out.hit = hit;
   return siteCollision(x, z, rad, out);
 }
@@ -2799,7 +2816,7 @@ const squares = [],
   boardPool = [];
 // Check the actual mapped and streamed building outlines, not only the road.
 // The overhead board extends toward the carriageway; its base must stay on the curb.
-function roadsideClear({ px, pz, side, dx, dz }, reach = 5.1) {
+function roadsideClear({ px, pz, side, dx, dz }, reach = 5.1, margin = 0.65) {
   if (nearby(px, pz).some((s) => distanceTo(s, px, pz) <= s.width / 2 + 0.3) || inWater(px, pz)) return false;
   if (squares.some((q) => Math.hypot(q.x - px, q.z - pz) < 6)) return false;
   const directionX = -side * dz, directionZ = side * dx;
@@ -2816,7 +2833,7 @@ function roadsideClear({ px, pz, side, dx, dz }, reach = 5.1) {
       footprints.push({ pts: site.outline, x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs) });
     }
   }
-  return clearCantilever(px, pz, directionX, directionZ, reach, footprints);
+  return clearCantilever(px, pz, directionX, directionZ, reach, footprints, margin);
 }
 
 function roadGuides(m) {
@@ -3030,6 +3047,32 @@ function roadGuides(m) {
     if (!boardBins.has(key)) boardBins.set(key, []);
     boardBins.get(key).push({ ...placement, s, len });
   }
+  // Keep route signs. Add separate, outward-facing advertising frames in
+  // open verges only, checking both ends and the full span against facades.
+  for (const s of edges) {
+    if (s.round || s.y1 != null || s.width < 8) continue;
+    const len = Math.hypot(s.x2-s.x1,s.z2-s.z1);
+    if (len < 12) continue;
+    const x = (s.x1+s.x2)/2, z = (s.z1+s.z2)/2;
+    const i = Math.floor(x/100), j = Math.floor(z/100);
+    let busy = false;
+    for (let u=i-1; u<=i+1; u++) for (let v=j-1; v<=j+1; v++)
+      if (boardBins.get(ck(u,v))?.some(b => Math.hypot(x-b.x,z-b.z) < (b.ad ? 85 : 32))) busy = true;
+    if (busy || squares.some(q => Math.hypot(x-q.x,z-q.z) < q.radius+20)) continue;
+    const dx = (s.x2-s.x1)/len, dz = (s.z2-s.z1)/len;
+    const p = findRoadsidePosition({x,z,dx,dz,width:s.width,offsets:[2.4]}, candidate => {
+      for (let k=0; k<=6; k++) {
+        const X = candidate.px+candidate.side*dz*k, Z = candidate.pz-candidate.side*dx*k;
+        if (paved(X,Z) || inWater(X,Z)) return false;
+      }
+      return roadsideClear({...candidate,side:-candidate.side},5.1,1.6);
+    });
+    if (!p) continue;
+    const key = ck(i,j);
+    if (!boardBins.has(key)) boardBins.set(key,[]);
+    boardBins.get(key).push({...p,side:-p.side,s,len,ad:true});
+  }
+
 }
 function nextSquare(x, z, fx, fz, segment) {
   if (!squares.length) return null;
@@ -3344,6 +3387,36 @@ function showBoards(x, z) {
     g.position.set(b.px, 0, b.pz);
     g.rotation.y = Math.atan2(-side * dx, -side * dz);
     faces.forEach((tex, index) => {
+      if (b.ad) {
+        const c = tex.image.getContext('2d');
+        const campaigns = [
+          ['#103c53','#ffbc59','RANCHI','CITY RUN','5 KM   /   10 KM'],
+          ['#502047','#ffc583','BARIATU','BAZAAR','LOCAL FOOD   +   CRAFTS'],
+          ['#134d42','#daf198','HILL CITY','CYCLES','RIDE RANCHI']
+        ];
+        const [bg,accent,first,last,tag] = campaigns[Math.abs(Math.round(b.x+b.z))%3];
+        c.save();
+        c.fillStyle = bg;
+        c.fillRect(0,0,512,160);
+        c.strokeStyle = accent;
+        c.lineWidth = 9;
+        for (let n=0;n<6;n++) {
+          c.beginPath();
+          c.arc(455,118,24+n*18,0,2*PI);
+          c.stroke();
+        }
+        c.fillStyle = accent;
+        c.font = 'bold 32px sans-serif';
+        c.fillText(first,20,40);
+        c.fillStyle = '#fff';
+        c.font = '900 66px sans-serif';
+        c.fillText(last,16,105,310);
+        c.font = 'bold 19px sans-serif';
+        c.fillText(tag,21,140);
+        c.restore();
+        tex.needsUpdate = true;
+        return;
+      }
       let t = index ? -side : side,
         r = nextSquare(b.x, b.z, t * dx, t * dz, s.A ? s : null);
       if (!r) return;
@@ -3505,8 +3578,9 @@ function teleport(x, z, site) {
   var r = nearestRoad(x, z, wet ? 2400 : 80);
   if (wet && !r) return toast('Water · choose a road');
   if (r && !site) {
-    x = r.x;
-    z = r.z;
+    const shift = r.width >= 8 ? Math.min(2.35,r.width/4) : 0;
+    x = r.x + r.hz*shift;
+    z = r.z - r.hx*shift;
   }
   car.stop = null;
   car.level = P.level = 0;
@@ -3516,7 +3590,7 @@ function teleport(x, z, site) {
     car.v = 0;
     if (r) car.h = Math.atan2(r.hx, r.hz);
   } else {
-    P.x = site || inWater(x + 3, z) ? x : x + 3;
+    P.x = site || r?.width >= 8 || inWater(x + 3, z) ? x : x + 3;
     P.z = z;
     jumpV = jumpY = 0;
   }
@@ -3606,7 +3680,7 @@ function scatterPickups() {
           dz = s.z2 - s.z1,
           length = Math.hypot(dx, dz);
         if (length < 0.05) continue;
-        const shift = s.width >= 12 ? 2.25 : 0;
+        const shift = s.width >= 8 ? Math.min(2.25, s.width / 4) : 0;
         const x = (s.x1 + s.x2) * 0.5 + (dz * shift) / length,
           z = (s.z1 + s.z2) * 0.5 - (dx * shift) / length;
         if (!inWater(x, z) && !squares.some((q) => Math.hypot(q.x - x, q.z - z) < 7)) candidates.push({ x, z });
@@ -3913,7 +3987,7 @@ function callCar() {
       let along = clamp((tx - seg.x1) * hx + (tz - seg.z1) * hz + offset, 0, len);
       let x = seg.x1 + along * hx,
         z = seg.z1 + along * hz,
-        lane = seg.width >= 12 ? 2.35 : 0;
+        lane = seg.width >= 8 ? Math.min(2.35, seg.width / 4) : 0;
       let d = Math.hypot(x + hz * lane - P.x, z - hx * lane - P.z);
       if (d < 2.5 || d > 7.65) continue;
       if (life.cars.some((c) => Math.hypot(c.x - x - hz * lane, c.z - z + hx * lane) < 5.4)) continue;
@@ -3930,7 +4004,7 @@ function callCar() {
   }
   r = berth || r;
   if (berth || (r && Math.hypot(r.x - P.x, r.z - P.z) < 6)) {
-    let lane = r.width >= 12 ? 2.35 : 0;
+    let lane = r.width >= 8 ? Math.min(2.35, r.width / 4) : 0;
     car.x = r.x + r.hz * lane;
     car.z = r.z - r.hx * lane;
     car.h = Math.atan2(r.hx, r.hz);
