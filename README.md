@@ -1,33 +1,82 @@
-# Ranchi Open World
+# Ranchi Open World · City Drive 17
 
-Walk, drive and race on the Ranchi Ring Road. Browser game (Three.js) with a small Node multiplayer server.
+Phase 1 gameplay update for Kartik's Ranchi game. Based on the public City Drive 16 snapshot at commit `52b23a9`. The included source runs a local server with multiplayer. The separate HTML build runs in single-player mode.
 
-## Run on your PC
-1. Install Node.js 18 or newer from nodejs.org
-2. In this folder: `npm install`
-3. Download the real Ranchi map (internet needed, takes a few minutes):
-   `npm run map`
-   This writes `public/ranchi_map.json` from OpenStreetMap. At the end it prints how many km of Ring Road it found
-   (Wikipedia says about 86 km). If it is much lower, run `node tools/fetch-osm.js --radius 28`.
-4. `npm start` and open http://localhost:3000. Open it in two tabs to see multiplayer.
+## जल्दी शुरू करें
 
-Without `ranchi_map.json` the game starts with a small demo city.
+**Solo game** के लिए `Ranchi-Open-World.html` डाउनलोड करके Chrome या Edge में खोलें। Garage में गाड़ी, रंग, character और outfit चुनें। **Enter Ranchi** दबाएँ। पहली लिट्टी के लिए orange arrow और दूरी देखें। **C** से गाड़ी बुलाएँ और **F** से बैठें। गाड़ी रोककर **F** से उतरें।
 
-## Put it online for everyone (Render)
-1. Push this folder to a GitHub repo (keep `public/ranchi_map.json` in it. If it is over 90 MB run `node tools/fetch-osm.js --core 2.5` for a smaller file).
-2. render.com > New > Web Service > pick the repo. Build command `npm install`, start command `npm start`. The included `render.yaml` has the same settings.
-3. Share the URL. Everyone who opens it is in the same world. The free plan sleeps after idle time, so the first load can be slow.
+**Multiplayer** के लिए इस source folder में Node.js 18 या नया version और npm चाहिए। पहले से शामिल Ranchi map के लिए कोई अलग download नहीं है।
+
+```sh
+npm ci
+npm start
+```
+
+[Local game](http://localhost:3000) को दो tabs में खोलें। दोनों में अलग गाड़ी चुनकर **Enter Ranchi** दबाएँ। Server बंद करने के लिए terminal में Ctrl+C दबाएँ। Windows पर `Play-on-Windows.cmd` भी इसी folder से चला सकते हैं।
+
+### Rebuild the single-file game
+
+```sh
+npm run offline
+```
+
+This writes `Ranchi-Open-World.html` in the project root. Open it directly in a modern browser. The map, footprints, four GLBs, Three.js, loader, styles and game modules are embedded. The file is large because it includes all characters. A file viewer may display the HTML as text or disable scripts. Download it first. The offline build never connects to multiplayer. The server version must be started through Node because it serves a combined map.
 
 ## Controls
-- Move: W A S D. Look: mouse (click the game once to lock it), Q / E, or drag on phone.
-- Shift: run. C: call your car. F: get in / out. Space: jump on foot or brake while driving. V: switch character. B: face view.
-- M: full map (tap a spot to travel there). P: places list.
-- Phone: left thumb moves, right side looks, RUN and CAR buttons bottom right.
 
-## Files
-- `public/index.html` game entry point
-- `server.js` static server and multiplayer relay (WebSocket at /ws, up to 60 players)
-- `tools/fetch-osm.js` map downloader
+| Task | Keyboard / mouse | Touch |
+| --- | --- | --- |
+| Walk, steer, accelerate or reverse | WASD or arrows | Drag on the left |
+| Run | Hold Shift | Tap Run |
+| Look, zoom | Drag or Q / E, scroll wheel | Drag on the right, pinch with two fingers on the right |
+| Jump or brake | Space | Jump or hold Brake |
+| Summon a vehicle, enter or leave it | C, then F, stop before exiting | Car bulao, Baith, Utar |
+| Switch character | V on foot | Character |
+| Face view or cockpit | B | Face or Cockpit |
+| Lights, radio and horn | L, R, H | Lights, Music, Horn |
+| Map, fast travel and places | M, P | Mini map, Map or Places |
+| Enter a mall or refuel | I, G when available | Context button |
+| Controls | ? or F1 | ? |
+
+The orange bearing shows straight-line distance to the nearest remaining litti. Go around buildings. The 2037 overlay is for viewing proposed corridors only. Each player has an independent collection challenge.
+
+## What changed
+
+- Live 3D garage preview, four existing HumanForge characters with adjusted proportions, selectable outfit tints, and eight paint finishes. Garage preferences persist on the same browser when storage is available.
+- Smoother running, landing compression, paired front doors, staged seat transitions, steering response, throttle ramp, braking, two-wheeler lean, and a speed and fuel or battery display.
+- Camera clearance against nearby building footprints, speed-sensitive field of view, touch zoom and independent brake input. Opening the map, places or help stops local motion and releases held inputs.
+- Directional sunlight, sky and haze, road and ground textures, revised vehicle interiors, an adaptive graphics mode and explicit Lite and High modes. Lite skips real-time shadows. When WebGL is unavailable the game switches to a playable 2D map.
+- The server relays the selected vehicle ID independently of colour. It also sends the character, clothing tint, height, steering, brakes and lights. Nearby players can use the same skeletal models. Distant players use simpler geometry.
+- The mission distributes ten pickups along roads, marks them on the full map, and guides the player on the mini map.
+
+The designs and handling are illustrative. The scene uses procedural geometry and the four supplied rigs. Some clipping can occur at the doors, on slopes and with different seat heights. Frame rate and texture memory depend on the device. The graphics are still stylized. There is no new Phase 2 traffic simulation or Phase 3 progression system in this update. Saving the garage choices does not save mission progress.
+
+## Code and map
+
+- `public/index.html` contains the HUD and garage controls. `public/src/game.mjs` coordinates the city, streaming, interactions, camera and main loop.
+- `characters.mjs`, `vehicles.mjs` and `drive.mjs` contain skeleton animation, vehicle meshes and driving physics.
+- `interface.mjs`, `base.css`, `interface.css`, `navigation.mjs` and `atmosphere.mjs` handle the garage, HUD, mission guidance, camera obstruction and sky.
+- `multiplayer.mjs`, `models.cjs` and `server.js` handle the WebSocket relay at `/ws`. The server is intended for casual shared play.
+- The server joins the included `map-data` snapshot at startup. The offline builder uses that same snapshot. The legacy `npm run map` tool writes a separate file. It does not update the live split dataset. Update `public/src/city-data.mjs` together with changes to the indexed snapshot.
+- Keep the map and model credits in the distribution. See `public/blocks/license.txt` for OpenStreetMap and Microsoft building data. Heights are estimated.
+
+## Checks
+
+`npm test` runs the built-in Node tests. The optional browser integration check uses Playwright. Start the server and run the following in another terminal from this folder.
+
+```sh
+npm install --no-save --package-lock=false playwright
+npx playwright install chromium
+node tests/browser.cjs
+```
+
+The browser test steps the game clock for deterministic movement and skips most rendering. Set the optional SHOTS environment variable to a filename prefix to render selected frames. GAME_URL can point to the local server or an absolute file URL of the offline build. MOBILE=1 enables simulated touch and LANDSCAPE=1 changes its orientation. FLAT=1 simulates WebGL being unavailable.
+
+## Render
+
+Use the existing Node web service with `npm ci` as the build command, `npm start` as the start command and `/healthz` as the health path. Deploy the complete source together, including the server, map, assets and modules. The separate offline HTML is unnecessary on Render. The public repository and live service have not been updated by this package.
+
 
 ## Assets
 Four playable characters in `public/characters` were generated with HumanForge using [CC0 MakeHuman / MPFB2 assets](https://github.com/abdulrehman043/humanforge/blob/main/LICENSE.ASSETS.md). The Three.js r128 runtime and GLTFLoader are served locally under the following license.

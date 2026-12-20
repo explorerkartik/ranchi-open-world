@@ -1,12 +1,18 @@
 {
   "name": "ranchi-open-world",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Open-world driving and walking game set in Ranchi, with multiplayer",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "map": "node tools/fetch-osm.js"
+    "map": "node tools/fetch-osm.js",
+    "offline": "node tools/offline.cjs",
+    "test": "node --test tests/core.test.mjs"
   },
-  "engines": { "node": ">=18" },
-  "dependencies": { "ws": "^8.18.0" }
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
 }
