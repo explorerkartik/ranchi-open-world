@@ -4365,9 +4365,10 @@ function blockVehicle(x, z, X, Z, h, mesh) {
   return [X + c * u + s * v, Z - s * u + c * v];
 }
 function impact(speed) {
-  if (speed < 1.6 || car.cooldown > 0 || car.damage >= 100) return;
-  car.cooldown = .55;
-  car.damage = Math.min(100, (car.damage || 0) + Math.ceil(Math.min(48,1.25*speed+.05*speed*speed)));
+  const excess = speed - 15 / 3.6; // Ignore low-speed bumps up to 15 km/h.
+  if (excess <= 0 || car.cooldown > 0 || car.damage >= 100) return;
+  car.cooldown = .9;
+  car.damage = Math.min(100, (car.damage || 0) + Math.ceil(Math.min(32, .85 * excess + .035 * excess * excess)));
   toast(car.damage >= 100 ? 'Engine failed · Exit and switch cars' : 'Engine health '+(100-car.damage)+'%');
 }
 function clearPush(t,x,z) {
