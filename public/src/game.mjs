@@ -7,6 +7,7 @@ import { setupGarage, setupControls } from './interface.mjs';
 import { createRig, copyRig } from './characters.mjs';
 import { connectPlayers } from './multiplayer.mjs';
 import { createVehicleAudio } from './vehicle-audio.mjs';
+import { clearCantilever, findRoadsidePosition, signalLayout, signalPositions } from './roadside.mjs';
 
 const vehicleAudio = createVehicleAudio();
 // A pointer-up/click or keyboard event unlocks audio on touch and desktop browsers.
@@ -2794,6 +2795,28 @@ const chowkSeeds = [];
 const squares = [],
   boardBins = new Map(),
   boardPool = [];
+// Check the actual mapped and streamed building outlines, not only the road.
+// The overhead board extends toward the carriageway; its base must stay on the curb.
+function roadsideClear({ px, pz, side, dx, dz }, reach = 5.1) {
+  if (nearby(px, pz).some((s) => distanceTo(s, px, pz) <= s.width / 2 + 0.3) || inWater(px, pz)) return false;
+  if (squares.some((q) => Math.hypot(q.x - px, q.z - pz) < 6)) return false;
+  const directionX = -side * dz, directionZ = side * dx;
+  let footprints = [];
+  const ci = Math.floor(px / CH), cj = Math.floor(pz / CH);
+  // Include neighbouring cells: a facade can cross a streaming boundary.
+  for (let i = ci - 1; i <= ci + 1; i++)
+    for (let j = cj - 1; j <= cj + 1; j++)
+      footprints.push(...buildingsAt(i, j));
+  for (const site of sites) {
+    if (Math.hypot(site.x - px, site.z - pz) > Math.max(60, site.front + 20)) continue;
+    if (site.outline?.length >= 6) {
+      const xs = site.outline.filter((_, i) => i % 2 === 0), zs = site.outline.filter((_, i) => i % 2 === 1);
+      footprints.push({ pts: site.outline, x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs) });
+    }
+  }
+  return clearCantilever(px, pz, directionX, directionZ, reach, footprints);
+}
+
 function roadGuides(m) {
   if (m.demo) return;
   const points = new Map(),
@@ -2995,17 +3018,15 @@ function roadGuides(m) {
     if (busy) continue;
     let dx = (s.x2 - s.x1) / len,
       dz = (s.z2 - s.z1) / len;
-    let side = [1, -1].find((t) => {
-      let X = x + t * dz * (s.width / 2 + 1.35),
-        Z = z - t * dx * (s.width / 2 + 1.35);
-      return (
-        !paved(X, Z) && !inWater(X, Z) && !squares.some((q) => Math.hypot(q.statue.x - X, q.statue.z - Z) < 5)
-      );
-    });
-    if (!side) continue;
-    let key = ck(i, j);
+    if (s.round || s.y1 != null) continue;
+    // Preserve freestanding route boards. Move only candidates that touch a wall.
+    const step = Math.min(7, Math.max(0, len / 2 - 1));
+    const placement = findRoadsidePosition({ x, z, dx, dz, width: s.width, shifts: [0, step, -step] },
+      (p) => roadsideClear(p));
+    if (!placement) continue; // crowded stretches are served by the next safe roadside board
+    let key = ck(Math.floor(placement.x / 100), Math.floor(placement.z / 100));
     if (!boardBins.has(key)) boardBins.set(key, []);
-    boardBins.get(key).push({ x, z, s, dx, dz, side, len });
+    boardBins.get(key).push({ ...placement, s, len });
   }
 }
 function nextSquare(x, z, fx, fz, segment) {
@@ -3099,54 +3120,52 @@ function installSignals(q) {
     let k = Math.sign(dx * r.hx + dz * r.hz),
       hx = k * r.hx,
       hz = k * r.hz;
-    for (let side of [1, -1])
-      for (let t of [0, 4, -4, 8, 12]) {
-        let x = r.x + hx * t + side * hz * (r.width / 2 + 1.25),
-          z = r.z + hz * t - side * hx * (r.width / 2 + 1.25);
-        if (paved(x, z) || inWater(x, z) || arms.some((b) => b.dx * dx + b.dz * dz > 0.84)) continue;
-        arms.push({ x, z, dx, dz, hx, hz, side });
-        break;
-      }
+    const placement = findRoadsidePosition({ x: r.x, z: r.z, dx: hx, dz: hz, width: r.width,
+      shifts: [0, 4, -4, 8, -8, 12, -12, 16], offsets: [1.25, 0.85, 2, 2.8, 3.6] },
+      (p) => roadsideClear(p, signalLayout.reach) &&
+        !arms.some((arm) => Math.hypot(arm.x - p.px, arm.z - p.pz) < 7));
+    if (placement) arms.push({ x: placement.px, z: placement.pz, dx, dz, hx, hz, side: placement.side });
   }
   if (!arms.length) {
+    // A small/irregular chowk may have no mapped approach at the sample circle.
+    // Search farther along the local road, still using the same clearance rules.
     let r = nearestRoad(q.x, q.z, 90);
-    if (r)
-      for (let k of [-1, 1]) {
-        let dx = k * r.hx,
-          dz = k * r.hz;
-        arms.push({
-          x: r.x + dx * 23 + dz * (r.width / 2 + 1),
-          z: r.z + dz * 23 - dx * (r.width / 2 + 1),
-          dx,
-          dz,
-          hx: dx,
-          hz: dz,
-          side: 1
-        });
-      }
+    if (r) for (let k of [-1, 1]) {
+      let dx = k * r.hx, dz = k * r.hz;
+      const placement = findRoadsidePosition({ x: r.x, z: r.z, dx, dz, width: r.width,
+        shifts: [23, 27, 19, 31, 15, 35, 39, 43, 11], offsets: [1.25, 0.85, 2, 2.8, 3.6] },
+        (p) => roadsideClear(p, signalLayout.reach));
+      if (placement) arms.push({ x: placement.px, z: placement.pz, dx, dz, hx: dx, hz: dz, side: placement.side });
+    }
   }
   q.arms = arms;
-  // Reserve a dedicated two-sided route board for each named junction.
-  let arm = arms[0];
-  if (arm) {
-    let r = nearestRoad(arm.x, arm.z, 30);
-    if (r) {
-      let x = r.x + arm.hx * 9,
-        z = r.z + arm.hz * 9;
-      for (let shift of [9, -9, 13, -13, 18, -18, 5]) {
-        let X = r.x + arm.hx * shift,
-          Z = r.z + arm.hz * shift,
-          u = arm.side * (r.width / 2 + 1.35);
-        if (!paved(X + arm.hz * u, Z - arm.hx * u) && !inWater(X + arm.hz * u, Z - arm.hx * u)) {
-          x = X;
-          z = Z;
-          break;
-        }
-      }
-      let k = ck(Math.floor(x / 100), Math.floor(z / 100));
-      if (!boardBins.has(k)) boardBins.set(k, []);
-      boardBins.get(k).push({ x, z, dx: arm.hx, dz: arm.hz, s: r, side: arm.side, junction: q });
+  // All approaches retain independent signal phases. The named chowk board is
+  // now mounted directly above each horizontal signal, on the same mast.
+  const boardTexture = flat || !arms.length ? null : canvasTex(512, 160, (c) => {
+    c.fillStyle = '#075644';
+    c.fillRect(0, 0, 512, 160);
+    c.strokeStyle = '#f3ffed';
+    c.lineWidth = 4;
+    c.strokeRect(6, 6, 500, 148);
+    c.textAlign = 'center';
+    c.fillStyle = '#ffe498';
+    c.font = 'bold 25px sans-serif';
+    c.fillText('RANCHI  /  JUNCTION', 256, 46, 460);
+    c.fillStyle = '#fff';
+    c.font = 'bold 54px sans-serif';
+    c.fillText(q.name, 256, 111, 470);
+  });
+  function attachChowkBoard(a, g) {
+    a.board = new THREE.Group();
+    a.board.position.set(signalPositions(a.side).center, signalLayout.boardY, 0);
+    for (let side of [-1, 1]) {
+      let face = new THREE.Mesh(new THREE.PlaneGeometry(signalLayout.boardWidth - 0.06, signalLayout.boardHeight - 0.06),
+        new THREE.MeshBasicMaterial({ map: boardTexture }));
+      face.position.z = side * 0.105;
+      face.rotation.y = side < 0 ? PI : 0;
+      a.board.add(face);
     }
+    g.add(a.board);
   }
   for (let a of arms) {
     a.axis = Math.abs(a.dx * arms[0].dx + a.dz * arms[0].dz) > 0.7 ? 0 : 1;
@@ -3158,7 +3177,8 @@ function installSignals(q) {
     g.rotation.y = Math.atan2(a.hx, a.hz);
     if (gantries.has(a.side)) {
       let template = gantries.get(a.side);
-      g.add(template.staticMesh.clone());
+      a.staticMesh = template.staticMesh.clone();
+      g.add(a.staticMesh);
       a.bulbs = template.bulbs.map((b) => {
         let o = b.clone();
         o.material = b.material.clone();
@@ -3167,9 +3187,10 @@ function installSignals(q) {
       });
       a.flash = template.flash.clone();
       g.add(a.flash);
+      attachChowkBoard(a, g);
       continue;
     }
-    const u = -a.side * 3.48;
+    const layout = signalPositions(a.side), u = layout.center;
     function block(w, h, d, c, x, y, z) {
       return hm(new THREE.BoxGeometry(w, h, d), c, x, y, z, g);
     }
@@ -3187,18 +3208,21 @@ function installSignals(q) {
       block(size, 0.07, 0.64, 0x090d13, x, y + size / 2, 0.29);
       for (let k of [-1, 1]) block(0.055, size * 0.76, 0.31, 0x101318, x + k * (size / 2 - 0.04), y + 0.09, 0.42);
     }
-    hm(new THREE.CylinderGeometry(0.1, 0.15, 6.65, 10), 0x384251, 0, 3.33, 0, g);
+    hm(new THREE.CylinderGeometry(0.1, 0.15, 8.75, 10), 0x384251, 0, 4.375, 0, g);
     for (let i = 0; i < 3; i++) block(0.3, 0.21, 0.3, 0xffb329, 0, 0.4 + i * 0.48, 0);
-    block(4.54, 0.16, 0.2, 0x475466, -a.side * 2.22, 6.55, 0);
-    block(0.14, 0.46, 0.2, 0x475466, u, 6.32, 0);
+    block(5.13, 0.16, 0.2, 0x475466, -a.side * 2.5, 6.60, 0);
+    // The upper arm and backing are bolted to the same pole as the traffic light.
+    block(5.08, 0.16, 0.2, 0x475466, -a.side * 2.48, 8.60, 0);
+    block(signalLayout.boardWidth, signalLayout.boardHeight, 0.2, 0x182b37, u, signalLayout.boardY, 0);
+    block(2.53, 0.87, 0.54, 0x090d13, u, signalLayout.lightY, 0);
+    for (let k of [-1, 1]) block(0.14, 0.38, 0.20, 0x475466, u + k * 0.9, 6.57, 0);
     a.bulbs = signalColors.map((c, i) => {
-      let x = u,
-        y = 6.03 - i * 0.82;
+      let { x, y } = layout.bulbs[i];
       housing(x, y, 0.81);
       hm(new THREE.TorusGeometry(0.334, 0.042, 6, 20), 0x05090c, x, y, 0.37, g).rotation.z = 0;
       return lens(x, y, 0.39, 0.302, c);
     });
-    const cameraX = -a.side * 1.55;
+    const cameraX = -a.side * 4.60;
     block(0.15, 0.48, 0.17, 0x343b42, cameraX, 6.3, 0);
     housing(cameraX, 5.95, 0.83);
     lens(cameraX, 5.95, 0.37, 0.276, 0xf5f5ef);
@@ -3241,6 +3265,7 @@ function installSignals(q) {
     a.staticMesh = new THREE.Mesh(geom, new THREE.MeshLambertMaterial({ vertexColors: true }));
     g.add(a.staticMesh);
     gantries.set(a.side, a);
+    attachChowkBoard(a, g);
   }
 }
 function traffic(x, z, now) {
@@ -3304,7 +3329,7 @@ function showBoards(x, z) {
         let d = Math.hypot(x - b.x, z - b.z);
         if (d < 185) all.push({ d, b });
       }
-  all.sort((a, b) => Number(!!b.b.junction) - Number(!!a.b.junction) || a.d - b.d);
+  all.sort((a, b) => a.d - b.d);
   let count = Math.min(14, all.length);
   for (let k = 0; k < count; k++) {
     let { b } = all[k],
@@ -3313,19 +3338,12 @@ function showBoards(x, z) {
     g.visible = true;
     if (item.b === b) continue;
     item.b = b;
-    let { dx, dz, side, s } = b,
-      off = side * (s.width / 2 + 1.35);
-    g.position.set(b.x + dz * off, 0, b.z - dx * off);
+    let { dx, dz, side, s } = b;
+    g.position.set(b.px, 0, b.pz);
     g.rotation.y = Math.atan2(-side * dx, -side * dz);
     faces.forEach((tex, index) => {
       let t = index ? -side : side,
         r = nextSquare(b.x, b.z, t * dx, t * dz, s.A ? s : null);
-      if (b.junction) {
-        let q = b.junction,
-          X = q.x - b.x,
-          Z = q.z - b.z;
-        if (t * (dx * X + dz * Z) > 0) r = { name: q.name, d: Math.hypot(X, Z), air: true };
-      }
       if (!r) return;
       let c = tex.image.getContext('2d');
       c.fillStyle = '#075644';
@@ -5378,6 +5396,7 @@ Promise.all([
       },
       pickups,
       squares,
+      boardBins,
       sites,
       deck,
       blockVehicle,

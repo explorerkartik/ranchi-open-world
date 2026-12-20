@@ -136,3 +136,29 @@ test('Vehicle audio unlocks once, reuses its engine graph and plays both horn no
   assert.equal(resumed, 1);
   assert.equal(await createVehicleAudio(() => undefined).horn(), false);
 });
+
+test('Horizontal three-light signal and hoarding share the same centerline on either curb', async () => {
+  const { signalLayout, signalPositions } = await import('../public/src/roadside.mjs');
+  for (const side of [-1, 1]) {
+    const layout = signalPositions(side);
+    assert.equal(new Set(layout.bulbs.map((b) => b.y)).size, 1);
+    assert.equal(layout.bulbs[1].x, layout.center);
+    assert.ok(layout.bulbs[0].x < layout.bulbs[1].x && layout.bulbs[1].x < layout.bulbs[2].x);
+    assert.ok(layout.boardY - signalLayout.boardHeight / 2 > signalLayout.lightY + 0.41);
+    assert.ok(Math.abs(layout.center) + signalLayout.boardWidth / 2 < signalLayout.reach);
+  }
+});
+
+test('Roadside board clearance detects walls at the pole and along the overhead span', async () => {
+  const { clearCantilever, findRoadsidePosition, nearFootprint } = await import('../public/src/roadside.mjs');
+  const rect = (x0, x1, z0, z1) => ({ x0, x1, z0, z1, pts: [x0, z0, x1, z0, x1, z1, x0, z1] });
+  const wall = rect(-7, -5.4, -1, 1);
+  assert.equal(nearFootprint(-5.2, 0, 0.65, wall), true);
+  assert.equal(clearCantilever(-6.35, 0, 1, 0, 5.1, [wall]), false);
+  assert.equal(clearCantilever(-6.35, 0, 1, 0, 5.1, [rect(-3, -2, -1, 1)]), false);
+  assert.equal(clearCantilever(6.35, 0, -1, 0, 5.1, [wall]), true);
+  const safe = ({ px, pz, side }) => Math.abs(px) > 5 && clearCantilever(px, pz, -side, 0, 5.1, [wall]);
+  const p = findRoadsidePosition({ x: 0, z: 0, dx: 0, dz: 1, width: 10, sides: [-1, 1] }, safe);
+  assert.ok(p && p.side === 1 && p.px > 5);
+  assert.equal(findRoadsidePosition({ x: 0, z: 0, dx: 0, dz: 1, width: 10 }, () => false), null);
+});
