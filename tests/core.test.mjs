@@ -242,3 +242,16 @@ test('joining local ways and bridge pairs does not move a Ring Road endpoint', (
     assert.equal(!!result[1][3],!!bridge);
   }
 });
+
+test('Kutchery survey includes crossing streets and excludes unknown or distant labels', async () => {
+  const {addStreetLabels,inKutcheryRadius,streetNames}=await import('../public/src/street-names.mjs');
+  const road=(x1,x2,streetName)=>({x1,x2,z1:-3846,z2:-3846,streetName});
+  assert.ok(inKutcheryRadius(road(-9000,12000)));
+  assert.ok(!inKutcheryRadius(road(11600,11601)));
+  const labels=[['Radium Road',1500,-3846,0]];
+  addStreetLabels(labels,[[road(1510,1520,'Radium Road'),road(1600,1610,'Dipti Para Road'),
+    road(2200,2240,'Radium Road'),road(2400,2450),road(12000,12010,'Outside')]]);
+  assert.deepEqual(labels.map(l=>l[0]),['Radium Road','Dipti Para Road','Radium Road']);
+  const names=streetNames({62:'Dipti Para Road',78:'circular road'});
+  assert.deepEqual([names[62],names[63],names[78]],['Dipti Para Road','Radium Road','Lalpur Road']);
+});

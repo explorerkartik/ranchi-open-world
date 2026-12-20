@@ -52,7 +52,7 @@ const assert = require('node:assert/strict');
     const west = ['← Harmu Road','↑ Ratu Road','→ Kanke Road'];
     const expected = {
       19537: west, 71: [west[0]], 4261: [west[1]], 284: [west[2]],
-      68: ['← Morabadi via Radium Road','↑ Lalpur Road','→ Shaheed Chowk'],
+      68: ['← Radium Road','↑ Lalpur','→ Shaheed Chowk'],
       63: ['↑ Radium Road · Morabadi'],
       78: ['↑ Jail More Chowk','↑ Nucleus Mall','↑ Lalpur Road'],
       61: ['← Lalpur','↑ Plaza Chowk','→ Albert Ekka Chowk']

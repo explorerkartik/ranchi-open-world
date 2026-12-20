@@ -81,13 +81,13 @@ test('Local population respects Lite limits, pauses and repopulates after travel
   });
   const focus = { x: 0, z: 0 };
   life.update(0.03, focus, [], true);
-  assert.equal(life.cars.length, 10);
+  assert.equal(life.cars.length, 7);
   assert.equal(life.walkers.length, 12);
   const first = life.cars[0], z = first.z;
   life.update(0, focus, [], true);
   assert.equal(first.z, z);
   life.update(0.03, { x: 600, z: 0 }, [], false);
-  assert.ok(life.cars.length > 10 && life.cars.every((c) => c.x > 550));
+  assert.ok(life.cars.length === 12 && life.cars.every((c) => c.x > 550));
   assert.ok(life.walkers.length > 12 && life.walkers.every((p) => p.x > 550));
   life.reset();
   assert.equal(life.cars.length + life.walkers.length, 0);

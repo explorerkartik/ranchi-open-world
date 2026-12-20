@@ -1,3 +1,4 @@
+import { addStreetLabels, streetNames } from './street-names.mjs';
 import { combineRoads, streetWidths } from './corridors.mjs';
 import { contourFixes, businessIDs, fuelStops, roadNames, buildingUses, buildingContours } from './city-data.mjs';
 import { integrate } from './drive.mjs';
@@ -539,11 +540,7 @@ function prepare(m) {
       let p = r[2];
       for (let a of [p.slice(0, 2), p.slice(-2)]) ends.set(a.join(), 1 + (ends.get(a.join()) || 0));
     }
-  const wayNames = m.demo ? {} : { ...roadNames,
-    63: 'Radium Road', 18111: 'Radium Road', 18112: 'Radium Road',
-    78: 'Lalpur Road', 19326: 'Lalpur Road',
-    284: 'Kanke Road', 23: 'Kanke Road', 17976: 'Kanke Road'
-  };
+  const wayNames = m.demo ? {} : streetNames(roadNames);
   m.roads.forEach(function (r, ri) {
     var cls = r[0],
       ring = r[1],
@@ -3131,7 +3128,8 @@ function roadGuides(m) {
   fixedBoard(4261,610,-3858,-1,[west[1]]);
   fixedBoard(284,787,-3850,1,[west[2]]);
   fixedBoard(68,1510,-3850,1,katch);
-  fixedBoard(63,1533,-3990,1,[['D','↑']]);
+  fixedBoard(62,1660,-3900,-1,[['C','↑']]);
+  fixedBoard(63,1533,-3990,1,[['M','↑','Radium Road · Morabadi']]);
   fixedBoard(78,1700,-3830,1,[['J','↑'],['N','↑'],['L','↑']]);
   fixedBoard(61,2210,-3140,1,[['L','←','Lalpur'],['P','↑'],['A','→']]);
   function corridor(b,t){
@@ -3144,7 +3142,7 @@ function roadGuides(m) {
     if([78,19326].includes(w))return rows(b,dir>0?
       [...(b.x<1923?[['J','↑']]:[]),...(b.x<2232?[['N','↑'],['P','→']]:[]),['L','↑']]:
       [...(b.x>2232?[['N','↑'],['P','←']]:[]),...(b.x>1923?[['J','↑']]:[]),['C','↑']]);
-    if(w===63&&t*b.dz<0)return rows(b,[['D','↑']]);
+    if(w===63&&t*b.dz<0)return rows(b,[['M','↑','Radium Road · Morabadi']]);
     if(w===79)return rows(b,dir>0?[...(b.x<2227?[['P','↑'],['N','←']]:[]),['L','↑','Lalpur']]:
       [...(b.x>2227?[['P','↑'],['N','→']]:[]),['A','↑']]);
     if(w===61&&b.z<-3000)return rows(b,t*b.dz>0?[['L','←','Lalpur'],['P','↑'],['A','→']]:[['N','↑'],['C','←'],['L','→']]);
@@ -3567,12 +3565,21 @@ function showBoards(x, z) {
         }
         if(!items.length)items.push({...r,arrow:r.turn?'↶':r.air?'•':'↑'});
       }
-      const c=tex.image.getContext('2d'),h=260/items.length;
+      const c=tex.image.getContext('2d'),header=s.streetName?52:0,h=(260-header)/items.length;
       c.save();
       c.fillStyle='#075342';c.fillRect(0,0,768,288);
       c.strokeStyle='#fff';c.lineWidth=5;c.strokeRect(8,8,752,272);
+      if(header){
+        c.fillStyle='#123653';
+        c.fillRect(12,12,744,header);
+        c.textAlign='center';
+        c.textBaseline='middle';
+        c.font='bold 39px sans-serif';
+        c.fillStyle='#fff';
+        c.fillText(s.streetName,384,38,716);
+      }
       items.forEach((q,i)=>{
-        const y=14+i*h;
+        const y=14+header+i*h;
         if(i){c.fillStyle='#8fcec1';c.fillRect(23,y,722,2)}
         c.textBaseline='middle';c.textAlign='center';c.fillStyle='#ffdf77';
         c.font='bold '+Math.min(100,h*.87)+'px sans-serif';
@@ -4913,13 +4920,14 @@ lookup.oninput = () => {
   let normalize = (q) =>
     q
       .toLowerCase()
+      .replace(/[.\s-]+/g, '')
       .replace(/panch[vw]ati/g, 'panchwati')
-      .replace(/kach[h]?ari|kachahari|kutchery/g, 'kutchery');
+      .replace(/kach[h]?ari|kachahari|kachahri|kutcher[iy]/g, 'kutchery');
   let matches = places
     .map((p) => [p.name, p.x, p.z])
     .concat(localNames, districts)
     .filter((a) => normalize(a[0]).includes(normalize(query)));
-  matches = Array.from(new Map(matches.map((a) => [a.slice(0, 3).join('|'), a])).values());
+  matches = Array.from(new Map(matches.reverse().map((a) => [a[3]!=null ? a[0] : a.slice(0, 3).join('|'), a])).values());
   matches.sort((a, b) => a[0].length - b[0].length);
   for (let item of matches) {
     let b = document.createElement('button');
@@ -5281,7 +5289,8 @@ function updateLoc(x, z) {
   let road = nearestRoad(x, z, 12);
   if (!MAP.demo && bd >= 35) {
     let nearest = 65;
-    for (let [n, X, Z] of localNames) {
+    for (let [n, X, Z, angle] of localNames) {
+      if (angle != null) continue;
       let d = Math.hypot(X - x, Z - z);
       if (d < nearest) {
         zone = n;
@@ -5791,7 +5800,15 @@ Promise.all([
       for (const p of [...m.labels, ...m.junctions]) {
         if (/^milan chowk$/i.test(p[0]) && Math.hypot(p[1]-2232,p[2]+3610)<20) p[0]='Plaza Chowk Road';
         if (/^Nirmal( Mahto)? Chowk$/i.test(p[0])) p[0] = 'Jail More Chowk';
-        if (/^radium road$/i.test(p[0])) p[0] = 'Radium Road';
+        if (/^radium road$/i.test(p[0])) {
+          p[0] = 'Radium Road';
+          if (Math.hypot(p[1]-1659.9,p[2]+3900)<2) {
+            p[1]=1538.2;
+            p[2]=-3932.7;
+            p[3]=-1.57;
+          }
+        }
+        if (/^kanke road$/i.test(p[0])) p[0]='Kanke Road';
         if (/^circular road$/i.test(p[0]) && p[1] < 2500) p[0] = 'Lalpur Road';
       }
       const plaza = ['Plaza Chowk', 2226.9, -2999.7];
@@ -5815,6 +5832,7 @@ Promise.all([
     if (!m.demo) m.roads = combineRoads(m.roads, roadNames);
     prepare(m);
     loadSurvey(m);
+    if (!m.demo) addStreetLabels(localNames, segs);
     if (!blocks.size) addFillBuildings(m);
     reserveSites(m);
     districtDetails(m);
