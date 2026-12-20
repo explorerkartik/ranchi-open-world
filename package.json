@@ -7,7 +7,7 @@
     "start": "node server.js",
     "map": "node tools/fetch-osm.js",
     "offline": "node tools/offline.cjs",
-    "test": "node --test tests/core.test.mjs"
+    "test": "node --test tests/core.test.mjs tests/street-life.test.mjs"
   },
   "engines": {
     "node": ">=18"

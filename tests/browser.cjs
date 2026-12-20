@@ -135,6 +135,15 @@ async function drive(p) {
     await a.locator('#play').click();
     await tick(a, 4);
     assert.equal(await a.evaluate(() => new Set(__rw.pickups.map((k) => [k.x, k.z].join())).size), 10);
+    const street = await a.evaluate(() => {
+      const { cars, walkers } = __rw.life;
+      const before = [...cars, ...walkers].map(({ x, z }) => ({ x, z }));
+      stepGame(24, false);
+      const moved = (p, i) => Math.hypot(p.x - before[i].x, p.z - before[i].z) > 0.2;
+      return [cars.length, walkers.length, cars.some(moved), walkers.some((p, i) => moved(p, i + cars.length))];
+    });
+    assert.ok(street[0] > 0 && street[1] > 0 && street[2] && street[3], 'Drivers and walkers move after spawn');
+    console.log('Kutchery traffic and pedestrians moving');
     if (!process.env.FLAT) {
       await a.keyboard.press('v');
       await tick(a, 3);

@@ -1,6 +1,6 @@
 # Ranchi Open World · City Drive 17
 
-Phase 1 gameplay update for Kartik's Ranchi game. Based on the public City Drive 16 snapshot at commit `52b23a9`. The included source runs a local server with multiplayer. The separate HTML build runs in single-player mode.
+Street traffic and pedestrian update for Kartik's Ranchi game. Based on the public City Drive 16 snapshot at commit `52b23a9`. The included source runs a local server with multiplayer. The separate HTML build runs in single-player mode.
 
 ## जल्दी शुरू करें
 
@@ -41,6 +41,14 @@ This writes `Ranchi-Open-World.html` in the project root. Open it directly in a 
 
 The orange bearing shows straight-line distance to the nearest remaining litti. Go around buildings. The 2037 overlay is for viewing proposed corridors only. Each player has an independent collection challenge.
 
+## Traffic and pedestrians
+
+Enter Ranchi to face the eastern approach to Kutchery Chowk. Traffic follows left-hand lanes, brakes at red signals, follows the roundabout clockwise and queues behind a stopped vehicle. Look along the curb to see walkers step away from an approaching vehicle. Walkers patrol short clear stretches of road and turn back at obstacles. They do not cross streets or enter buildings.
+
+The game simulates nearby streets on each device, with up to 18 traffic vehicles and 22 walkers. Touch devices and Lite mode use up to 10 vehicles and 12 walkers. The same simulation powers 3D, the 2D fallback and the standalone HTML build. It uses no remote AI service. Online players still exchange their movements, but traffic is local and may differ between players.
+
+The map supplies geometry and road widths. The game infers lanes and turns, so one-way rules and all real-world junction restrictions are not represented. Collision checks are approximate and close vehicles may clip at tight merges.
+
 ## What changed
 
 - Live 3D garage preview, four existing HumanForge characters with adjusted proportions, selectable outfit tints, and eight paint finishes. Garage preferences persist on the same browser when storage is available.
@@ -50,11 +58,12 @@ The orange bearing shows straight-line distance to the nearest remaining litti. 
 - The server relays the selected vehicle ID independently of colour. It also sends the character, clothing tint, height, steering, brakes and lights. Nearby players can use the same skeletal models. Distant players use simpler geometry.
 - The mission distributes ten pickups along roads, marks them on the full map, and guides the player on the mini map.
 
-The designs and handling are illustrative. The scene uses procedural geometry and the four supplied rigs. Some clipping can occur at the doors, on slopes and with different seat heights. Frame rate and texture memory depend on the device. The graphics are still stylized. There is no new Phase 2 traffic simulation or Phase 3 progression system in this update. Saving the garage choices does not save mission progress.
+The designs and handling are illustrative. The scene uses procedural geometry and the four supplied rigs. Some clipping can occur at the doors, on slopes and with different seat heights. Frame rate and texture memory depend on the device. The graphics are still stylized. Progression and police pursuits are outside this update. Saving the garage choices does not save mission progress.
 
 ## Code and map
 
 - `public/index.html` contains the HUD and garage controls. `public/src/game.mjs` coordinates the city, streaming, interactions, camera and main loop.
+- `street-life.mjs` builds lanes, plans routes, checks signals and handles evasive steps. `street-view.mjs` pools vehicles and animated walkers and draws the 2D fallback.
 - `characters.mjs`, `vehicles.mjs` and `drive.mjs` contain skeleton animation, vehicle meshes and driving physics.
 - `interface.mjs`, `base.css`, `interface.css`, `navigation.mjs` and `atmosphere.mjs` handle the garage, HUD, mission guidance, camera obstruction and sky.
 - `multiplayer.mjs`, `models.cjs` and `server.js` handle the WebSocket relay at `/ws`. The server is intended for casual shared play.
@@ -63,7 +72,7 @@ The designs and handling are illustrative. The scene uses procedural geometry an
 
 ## Checks
 
-`npm test` runs the built-in Node tests. The optional browser integration check uses Playwright. Start the server and run the following in another terminal from this folder.
+`npm test` runs the core and street simulation tests, including stop lines, queues, turns, reversing, elevation, obstacle clearance and travel resets. The optional browser integration check uses Playwright. Start the server and run the following in another terminal from this folder.
 
 ```sh
 npm install --no-save --package-lock=false playwright

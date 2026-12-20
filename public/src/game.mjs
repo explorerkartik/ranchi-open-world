@@ -7,7 +7,9 @@ import { setupGarage, setupControls } from './interface.mjs';
 import { createRig, copyRig } from './characters.mjs';
 import { connectPlayers } from './multiplayer.mjs';
 import { createVehicleAudio } from './vehicle-audio.mjs';
-import { clearCantilever, findRoadsidePosition, signalLayout, signalPositions } from './roadside.mjs';
+import { createStreetLife, hitsTraffic } from './street-life.mjs';
+import { createStreetView, drawStreetLife } from './street-view.mjs';
+import { nearFootprint, clearCantilever, findRoadsidePosition, signalLayout, signalPositions } from './roadside.mjs';
 
 const vehicleAudio = createVehicleAudio();
 // A pointer-up/click or keyboard event unlocks audio on touch and desktop browsers.
@@ -3497,6 +3499,7 @@ let arrival = null;
 function teleport(x, z, site) {
   leaveMall();
   if (ride) return;
+  life.reset();
   car.pedal = car.lean = 0;
   var wet = inWater(x, z);
   var r = nearestRoad(x, z, wet ? 2400 : 80);
@@ -3825,6 +3828,7 @@ try {
 } catch (_) {}
 function begin() {
   leaveMall();
+  life.reset();
   car.fuel = 100;
   car.empty = false;
   car.lastDial = null;
@@ -3858,10 +3862,11 @@ function begin() {
   P.x = spawn.x;
   P.z = spawn.z;
   P.level = car.level = 0;
-  yaw = PI;
+  // Look along the eastern approach so the street activity is in view at spawn.
+  yaw = MAP.demo ? PI : PI + 1.12;
   pitch = 0.035;
   camDist = 4.65;
-  P.mesh.rotation.y = 0;
+  P.mesh.rotation.y = yaw - PI;
   arrival = null;
   mode = 'foot';
   car.present = false;
@@ -3911,6 +3916,7 @@ function callCar() {
         lane = seg.width >= 12 ? 2.35 : 0;
       let d = Math.hypot(x + hz * lane - P.x, z - hx * lane - P.z);
       if (d < 2.5 || d > 7.65) continue;
+      if (life.cars.some((c) => Math.hypot(c.x - x - hz * lane, c.z - z + hx * lane) < 5.4)) continue;
       if (MAP.hasJunction) {
         let center = places.find((p) => /Albert Ekka/i.test(p.name));
         if (center && Math.hypot(x - center.x, z - center.z) < 13) continue;
@@ -4066,6 +4072,11 @@ function updateCar(dt, thr, st, brake) {
     nz = c.z;
     c.v *= -0.3;
   }
+  if (hitsTraffic(c, nx, nz, life.cars)) {
+    nx = c.x;
+    nz = c.z;
+    c.v = 0;
+  }
   c.x = nx;
   c.z = nz;
   c.level = deck(c.x, c.z, c.level || 0);
@@ -4193,6 +4204,69 @@ function updateOthers(dt) {
   });
 }
 
+/* ================= local street simulation ================= */
+const trafficBody = { userData: { W: 0.92, L: 2.18 } };
+const walkTiles = new Map();
+function walkClear({ x, z }) {
+  if (paved(x, z) || inWater(x, z) || slope(x, z) > 0.1) return false;
+  const u = Math.floor(x / 16), v = Math.floor(z / 16), id = ck(u, v);
+  let tile = walkTiles.get(id);
+  if (!tile) {
+    const footprints = [], poles = [];
+    const cx = 16 * u + 8, cz = 16 * v + 8;
+    const i = Math.floor(cx / CH), j = Math.floor(cz / CH);
+    for (let a = i - 1; a <= i + 1; a++)
+      for (let b = j - 1; b <= j + 1; b++)
+        for (const box of buildingsAt(a, b))
+          if (box.x0 < cx + 9 && box.x1 > cx - 9 && box.z0 < cz + 9 && box.z1 > cz - 9)
+            footprints.push(box);
+    for (const q of squares)
+      for (const arm of q.arms)
+        if (Math.hypot(arm.x - cx, arm.z - cz) < 13) poles.push(arm);
+    for (let a = Math.floor((cx - 13) / 100); a <= Math.floor((cx + 13) / 100); a++)
+      for (let b = Math.floor((cz - 13) / 100); b <= Math.floor((cz + 13) / 100); b++)
+        for (const board of boardBins.get(ck(a, b)) || []) poles.push({ x: board.px, z: board.pz });
+    tile = { footprints, poles };
+    if (walkTiles.size >= 256) walkTiles.delete(walkTiles.keys().next().value);
+    walkTiles.set(id, tile);
+  }
+  if (tile.footprints.some((b) => nearFootprint(x, z, 0.38, b)) ||
+      tile.poles.some((p) => Math.hypot(x - p.x, z - p.z) < 0.55)) return false;
+  for (const s of nearby(x, z)) {
+    if (s.width < 8 || s.round || s.y1 != null) continue;
+    const dx = s.x2 - s.x1, dz = s.z2 - s.z1, length = Math.hypot(dx, dz);
+    if (length <= 16) continue;
+    for (const sign of [-1, 1]) {
+      const t = sign === 1 ? 0.29 : 0.75, offset = sign * (s.width / 2 + 1.22) / length;
+      if (Math.hypot(x - s.x1 - t * dx + dz * offset, z - s.z1 - t * dz - dx * offset) < 0.55) return false;
+    }
+  }
+  return !sites.some((site) => site.outline && inPoly(site.outline, x, z));
+}
+function localRoads({ x, z }) {
+  const roads = [];
+  for (let i = Math.floor((x - 340) / CH); i <= Math.floor((x + 340) / CH); i++)
+    for (let j = Math.floor((z - 340) / CH); j <= Math.floor((z + 340) / CH); j++)
+      for (const s of segs.get(ck(i, j)) || [])
+        if (distanceTo(s, x, z) <= 310) roads.push(s);
+  return roads;
+}
+const life = createStreetLife({ getRoads: localRoads, squares, clear: walkClear, random: mulberry(27) });
+const renderLife = flat ? null : createStreetView({ scene, makeCar, releaseVehicle, makeHuman, swing, shadow });
+function updateLife(dt, x, z) {
+  if (!insideMall) {
+    const visitors = [];
+    if (mode === 'foot') visitors.push({ x: P.x, z: P.z, y: P.level, walking: true });
+    if (car.present) visitors.push({ x: car.x, z: car.z, y: car.level, h: car.h, v: car.v });
+    for (const o of others.values()) if (o.group.visible) {
+      const p = o.group.position;
+      visitors.push({ x: p.x, z: p.z, y: p.y, h: o.group.rotation.y, v: o.v, walking: !o.m });
+    }
+    life.update(dt, { x, z }, visitors, compact || quality === 'lite');
+  }
+  renderLife?.(life, dt, !!insideMall);
+}
+
 /* ================= maps ================= */
 var mapC = $('map'),
   mg = mapC.getContext('2d'),
@@ -4243,6 +4317,7 @@ function drawStreet(px, pz) {
         g.stroke();
       });
     }
+  if (!insideMall) drawStreetLife(g, life);
   g.restore();
   for (let pl of places) {
     if (!pl.run && pl.kind !== 'chowk') continue;
@@ -5154,6 +5229,8 @@ function frame(now) {
           nx = tmp.x;
           nz = tmp.z;
           if (car.present) [nx, nz] = blockVehicle(nx, nz, car.x, car.z, car.h, car.mesh);
+          for (const c of life.cars)
+            if (Math.abs(c.y - P.level) < 1.8) [nx, nz] = blockVehicle(nx, nz, c.x, c.z, c.h, trafficBody);
           for (let o of others.values())
             if (o.m === 1)
               [nx, nz] = blockVehicle(nx, nz, o.group.position.x, o.group.position.z, o.group.rotation.y, o.car);
@@ -5290,6 +5367,7 @@ function frame(now) {
     shadow.rotation.z = car.h;
 
     traffic(tx, tz, now);
+    updateLife(dt, tx, tz);
     var lt = now - lastScan;
     if (lt > 180) {
       lastScan = now;
@@ -5370,7 +5448,7 @@ Promise.all([
       ? 'Demo streets loaded'
       : flat
         ? 'WebGL unavailable · 2D mode'
-        : 'Kutchery Chowk ready';
+        : 'Kutchery Chowk · Traffic and pedestrians ready';
     if (!window.ranchiAssets) net.connect();
     window.__rw = {
       get camera() {
@@ -5395,6 +5473,7 @@ Promise.all([
         return quality;
       },
       pickups,
+      life,
       squares,
       boardBins,
       sites,

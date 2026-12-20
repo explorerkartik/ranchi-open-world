@@ -1,0 +1,169 @@
+// Reuse the garage designs and articulated walkers. Bake each rigid group
+// once, keeping wheel pivots, brake lamps and walking joints independent.
+const paints = [2, 0, 7, 4, 1, 5];
+const models = [1, 0, 8, 9, 7, 3];
+const shirts = [0x147e84, 0xd76844, 0x544674, 0x4694c5, 0xe3b44b, 0xf5e7d6, 0x982f53];
+const skins = [0xc28a60, 0x8c543b, 0xb77655, 0xdfa87d];
+
+function bake(root, include) {
+  const positions = [], normals = [], colors = [], indices = [];
+  const vertex = new THREE.Vector3(), transform = new THREE.Matrix4(), normal = new THREE.Matrix3();
+  root.updateWorldMatrix(true, true);
+  const inverse = root.matrixWorld.clone().invert();
+  root.traverse((part) => {
+    if (!part.isMesh || !include(part)) return;
+    const { position, normal: n } = part.geometry.attributes;
+    const color = part.material.color;
+    const base = positions.length / 3;
+    transform.multiplyMatrices(inverse, part.matrixWorld);
+    normal.getNormalMatrix(transform);
+    for (let i = 0; i < position.count; i++) {
+      vertex.fromBufferAttribute(position, i).applyMatrix4(transform);
+      positions.push(vertex.x, vertex.y, vertex.z);
+      vertex.fromBufferAttribute(n, i).applyNormalMatrix(normal);
+      normals.push(vertex.x, vertex.y, vertex.z);
+      colors.push(color.r, color.g, color.b);
+    }
+    const index = part.geometry.index;
+    if (index) for (const i of index.array) indices.push(base + i);
+    else for (let i = 0; i < position.count; i++) indices.push(base + i);
+  });
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geometry.setIndex(indices);
+  return geometry;
+}
+
+export function createStreetView({ scene, makeCar, releaseVehicle, makeHuman, swing, shadow }) {
+  const group = new THREE.Group();
+  group.name = 'Street traffic';
+  scene.add(group);
+  const fleet = [], crowd = [], prototypes = [];
+  const paint = new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 34, specular: 0x303036 });
+  const cloth = new THREE.MeshLambertMaterial({ vertexColors: true });
+  const lights = [0x980f1e, 0xff4139].map((color) => new THREE.MeshBasicMaterial({ color }));
+  function shade(mesh, w, l, y) {
+    const disk = new THREE.Mesh(shadow.geometry, shadow.material);
+    disk.rotation.x = -Math.PI / 2;
+    disk.scale.set(w, l, 1);
+    disk.position.y = y;
+    mesh.add(disk);
+  }
+  function buildVehicle(i) {
+    const source = makeCar(paints[i], models[i]);
+    const { chassis, wheels, tail, L, W } = source.userData;
+    const model = {
+      body: bake(chassis, (m) => m.material !== tail),
+      lamps: bake(chassis, (m) => m.material === tail),
+      wheel: bake(wheels[0].spin, () => true),
+      positions: wheels.map((w) => w.pivot.position.clone()), r: wheels[0].r, L, W
+    };
+    releaseVehicle(source);
+    return model;
+  }
+  function vehicle(i) {
+    const k = i % models.length;
+    const model = prototypes[k] ||= buildVehicle(k);
+    const car = new THREE.Mesh(model.body, paint);
+    const lamps = new THREE.Mesh(model.lamps, lights[0]);
+    car.add(lamps);
+    const wheels = model.positions.map((position) => {
+      const wheel = new THREE.Mesh(model.wheel, paint);
+      wheel.position.copy(position);
+      car.add(wheel);
+      return wheel;
+    });
+    shade(car, model.W * 1.2, model.L * 1.1, 0.096);
+    group.add(car);
+    return { mesh: car, wheels, lamps, r: model.r };
+  }
+  function person(i) {
+    const mesh = makeHuman(shirts[i % shirts.length], skins[i % skins.length]);
+    const { body, torso, legs, knees, arms, elbows } = mesh.userData;
+    // Bake only rigid children; keep the skeleton used by swing().
+    const joints = new Set([body, torso, ...legs, ...knees, ...arms, ...elbows]);
+    for (const joint of joints) {
+      const parts = joint.children.filter((node) => !joints.has(node));
+      const geometry = bake(joint, (m) => {
+        let child = m;
+        while (child.parent !== joint) child = child.parent;
+        return parts.includes(child);
+      });
+      joint.remove(...parts);
+      joint.add(new THREE.Mesh(geometry, cloth));
+    }
+    mesh.userData.phase = i * 2.7;
+    mesh.scale.setScalar(0.91 + (i % 5) * 0.026);
+    shade(mesh, 0.43, 0.31, 0.09);
+    group.add(mesh);
+    return { mesh };
+  }
+  // Keep a bounded pool. A despawn must not change the model or colour
+  // of any other driver that is still visible.
+  function renderPool(pool, actors, create, pose) {
+    const active = new Set(actors);
+    for (const slot of pool) if (!active.has(slot.actor)) {
+      slot.actor = null;
+      slot.mesh.visible = false;
+    }
+    for (const actor of actors) {
+      let slot = pool.find((s) => s.actor === actor) || pool.find((s) => !s.actor);
+      if (!slot) {
+        slot = create(pool.length);
+        pool.push(slot);
+      }
+      slot.actor = actor;
+      const { mesh } = slot;
+      mesh.visible = true;
+      mesh.position.set(actor.x, actor.y, actor.z);
+      mesh.rotation.y = actor.h;
+      pose(slot, actor);
+    }
+  }
+  return (life, dt, hidden) => {
+    group.visible = !hidden;
+    if (hidden) return;
+    renderPool(fleet, life.cars, vehicle, (slot, car) => {
+      slot.lamps.material = lights[Number(car.brake)];
+      for (const wheel of slot.wheels) wheel.rotation.x = car.travelled / slot.r;
+    });
+    renderPool(crowd, life.walkers, person, ({ mesh }, p) => {
+      mesh.position.y = p.side - p.lane.road.width / 2 < 0.8 ? 0.16 : 0.02;
+      swing(mesh, Math.min(1, p.v), dt, Math.min(14, p.v * 4.7));
+    });
+  };
+}
+
+export function drawStreetLife(g, life) {
+  for (const c of life.cars) {
+    g.save();
+    g.translate(c.x, c.z);
+    g.rotate(-c.h);
+    g.fillStyle = '#152433';
+    g.fillRect(-1.04, -2.2, 2.08, 4.4);
+    g.fillStyle = ['#ece8dd', '#df6158', '#8ca6b7', '#379886', '#5186ad', '#c39769'][c.id % 6];
+    g.fillRect(-0.92, -2.05, 1.84, 4.1);
+    g.fillStyle = '#273c52';
+    g.fillRect(-0.78, 0.55, 1.56, 0.62);
+    g.fillRect(-0.78, -1.34, 1.56, 0.43);
+    g.fillStyle = c.brake ? '#ff3328' : '#852833';
+    for (const x of [-0.91, 0.43]) g.fillRect(x, -2.1, 0.48, 0.3);
+    g.restore();
+  }
+  for (const p of life.walkers) {
+    g.save();
+    g.translate(p.x, p.z);
+    g.rotate(-p.h);
+    g.fillStyle = '#101e29';
+    g.fillRect(-0.53, -0.35, 1.06, 0.7);
+    g.fillStyle = '#' + shirts[p.id % shirts.length].toString(16).padStart(6, '0');
+    g.fillRect(-0.47, -0.29, 0.94, 0.58);
+    g.fillStyle = '#ffdbb1';
+    g.beginPath();
+    g.arc(0, 0.09, 0.26, 0, 2 * Math.PI);
+    g.fill();
+    g.restore();
+  }
+}
