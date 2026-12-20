@@ -574,7 +574,7 @@ function prepare(m) {
     }
   const wayNames = m.demo ? {} : streetNames(roadNames);
   if(!m.demo) {
-    wayNames[3453]='खादगढ़ा रोड';
+    wayNames[3453]='सुखदेव नगर';
     wayNames[3459]='Mount Motor Road';
   }
   m.roads.forEach(function (r, ri) {
@@ -2171,8 +2171,8 @@ function ratuWayfinding(m) {
     const d=Math.hypot(s.x1+182,s.z1+3965);
     if(d<score){score=d;best=s;}
   }
-  if(best && score<50) board('← खादगढ़ा रोड',best.x1,best.z1,1.97,3.2,3.3);
-  else board('← खादगढ़ा रोड',-187,-3946,1.97);
+  if(best && score<50) board('← सुखदेव नगर',best.x1,best.z1,1.97,3.2,3.3);
+  else board('← सुखदेव नगर',-187,-3946,1.97);
 }
 function pumps(m) {
   if (m.demo) return;
