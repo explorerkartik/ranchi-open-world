@@ -395,6 +395,13 @@ function roadSetback(points) {
   let p=points;
   const roads=new Set();
   // Keep the shop row and the temple approach free of duplicate footprints.
+  // Reserve the Indian Oil forecourt and rear service block.
+  if(inPoly(p,-460,-3989))return [];
+  for(let i=0;i<p.length;i+=2){
+    const x=p[i]+459.14,z=p[i+1]+3992.33;
+    const along=.982*x+.189*z,back=-.189*x+.982*z;
+    if(Math.abs(along)<10.8 && back>-7.3 && back<13.4)return [];
+  }
   const row={x1:-365,z1:-4023.5,x2:-393,z2:-4029.7};
   const steps={x1:201.7,z1:-3605.5,x2:112.3,z2:-3459.7};
   for(let k=0;k<p.length;k+=2) {
@@ -637,6 +644,8 @@ function prepare(m) {
     wayNames[3455]='शिव मंदिर दुर्गा लेन';
     wayNames[3458]='Metro Gali';
     wayNames[3459]='Mount Motor Road';
+    wayNames[14249]='शनि मंदिर लेन';
+    wayNames[4262]='Reliance Fresh Road';
   }
   m.roads.forEach(function (r, ri) {
     var cls = r[0],
@@ -884,6 +893,7 @@ function addFillBuildings(m) {
     });
   }
   function taken(x0, x1, z0, z1) {
+    if(x0<-446 && x1>-474 && z0<-3977 && z1>-4002)return true;
     return cells(x0, x1, z0, z1, function (k) {
       return occ.has(k);
     });
@@ -1344,8 +1354,41 @@ function buildRoads(i, j, details = true) {
         }
       }
     }
+    // Match offsets at shared bends, even when a chunk is in low detail.
+    const fresh=s.way===4262;
+    if(fresh){
+      const joint=(x,z,first)=>{
+        const r=nearby(x,z).find(t=>t!==s && t.way===s.way &&
+          (first?t.x2===x && t.z2===z:t.x1===x && t.z1===z));
+        if(!r)return 0;
+        const X=r.x2-r.x1,Z=r.z2-r.z1;
+        return clamp((dz*X-dx*Z)/Math.max(.001,Math.hypot(X,Z)+dx*X+dz*Z),-1,1);
+      };
+      const start=joint(x1,z1,true),end=joint(x2,z2,false);
+      function ribbon(a,b,w,v,H,color){
+        const at=(t,u)=>point(t+u*(start+(end-start)*t/d),u,H);
+        const A=at(a,w),B=at(b,w),C=at(b,v),D=at(a,v);
+        face(A,B,C,color);face(A,C,D,color);
+      }
+      const count=Math.max(1,Math.ceil(d/1.5));
+      for(const side of [-1,1]){
+        const edge=side*width/2;
+        for(let i=0;i<count;i++){
+          const a=d*i/count,b=d*(i+1)/count;
+          const [X,,Z]=point((a+b)/2,edge+.32*side,h);
+          if(nearby(X,Z).some(t=>t.way!==s.way && t.y1==null && distanceTo(t,X,Z)<t.width/2+.12))continue;
+          ribbon(a,b,edge-.34*side,edge-.12*side,h+.017,white);
+          ribbon(a,b,edge,edge+.65*side,h+.055,[.18,.2,.22]);
+          ribbon(a,b-.025,edge,edge+.65*side,h+.115,[.62,.61,.56]);
+          for(let k=1;k<=3;k++){
+            const t=a+k*(b-a)/5;
+            ribbon(t,t+.045,edge+.12*side,edge+.53*side,h+.122,black);
+          }
+        }
+      }
+    }
     // The Sukhdev Nagar cross-link is a flush paved opening below the flyover.
-    if (s.way!==18704 && (details || s.templeLane))
+    if (!fresh && s.way!==18704 && (details || s.templeLane))
       for (let a = 0; a < d; a += 2) {
         let b = Math.min(a + 2, d);
         if (b - a < 0.07) continue;
@@ -1381,7 +1424,7 @@ function buildRoads(i, j, details = true) {
               );
         }
       }
-    if (s.way!==18704 && (!isMajorRoad(s.cls) || s.serviceSide || s.way===247) && !junction && !s.circle) {
+    if (!fresh && s.way!==18704 && (!isMajorRoad(s.cls) || s.serviceSide || s.way===247) && !junction && !s.circle) {
       for (const side of [-1,1]) {
         const edge = side*(width/2-0.26);
         strip(0,d,edge,edge+side*0.15,h+0.012,h+0.012,white);
@@ -2270,6 +2313,8 @@ function ratuWayfinding(m) {
   // Right verge just before way 3459. Keep both supports off the carriageway.
   board('Mount Motor Road →',-297,-4009,1.14,3.15);
   board('← शिव मंदिर दुर्गा लेन',-380,-3979,1.98,3.12,5.15);
+  board('← शनि मंदिर लेन',-427,-3990,1.98,3.15,4.7);
+  board('Reliance Fresh Road →',-471,-4040,1.12,3.2,5.3);
   board('Metro Gali →',-394,-4024,1.08,3.15);
   m.labels.push(['Metro Stationery',-369.5,-4021,null]);
   // In the central strip, between consecutive flyover supports.
@@ -2312,6 +2357,18 @@ function pumps(m) {
     box(20.1,.32,13.1,blue,0,5.42,0);
     box(20.2,.46,13.2,orange,0,5.81,0);
     label(stop.name,8,0,5.53,6.64);
+    if(Math.hypot(x+458.7,z+3994.6)<1){
+      g.name='Indian Oil · Ratu Road';
+      box(19,.06,3,0x979996,0,.045,8);
+      box(.32,8,.32,blue,-8.6,4,6.7);
+      box(.32,2.55,4.6,orange,-8.6,7.56,6.7);
+      for(const side of [-1,1]){
+        const sign=plaque('Indian Oil',4.42,1.65,'#12365c');
+        sign.position.set(-8.6+side*.18,7.52,6.7);
+        sign.rotation.y=side*Math.PI/2;
+        g.add(sign);
+      }
+    }
     for (const X of [-6,0,6]) {
       box(.5,5,.5,blue,X,2.5,0);
       box(1.38,.2,8,cream,X,.15,0);
@@ -5115,13 +5172,13 @@ function drawStreet(px, pz) {
   if (!insideMall) drawStreetLife(g, life);
   g.restore();
   for (let pl of places) {
-    if (!pl.run && pl.kind !== 'chowk') continue;
+    if (!pl.run && pl.kind !== 'chowk' && pl.kind!=='fuel') continue;
     let q = toMap((pl.statue || pl).x - px, (pl.statue || pl).z - pz, scale);
     if (Math.hypot(...q) > Math.max(w, h)) continue;
     g.save();
     g.translate(...q);
     g.rotate(yaw + Math.atan2(pl.nx || 0, pl.nz || 1));
-    g.fillStyle = pl.kind === 'mall' ? '#408987' : '#ab6337';
+    g.fillStyle = pl.kind === 'fuel' ? '#f26b21' : pl.kind === 'mall' ? '#408987' : '#ab6337';
     let a = (pl.width || 3) * scale,
       b = (pl.depth || 3) * scale;
     g.fillRect(-a, -b, 2 * a, 2 * b);
