@@ -165,7 +165,7 @@ test('Roadside board clearance detects walls at the pole and along the overhead 
 
 import { medianRuns, medianContact, medianAtLevel } from '../public/src/roadside.mjs';
 test('raised medians share physical and visible gaps at crossings and chowks', () => {
-  const s = {x1:0,z1:0,x2:120,z2:0,width:8};
+  const s = {cls:2,x1:0,z1:0,x2:120,z2:0,width:8};
   const cross = {x1:30,z1:-20,x2:30,z2:20,width:10};
   const runs = medianRuns(s,[{x:90,z:0,radius:8}],()=>[s,cross],
     (r,x,z) => r===cross ? Math.abs(x-30) : Math.abs(z));
@@ -175,8 +175,8 @@ test('raised medians share physical and visible gaps at crossings and chowks', (
   assert.equal(medianContact(s,runs,10,1.9,1),undefined);
 });
 test('no central barrier on circular junctions, Ring Road bridges or substandard paths', () => {
-  for (const attrs of [{round:true},{width:6},{ring:1,y1:2},{circle:[0,0,3]}])
-    assert.deepEqual(medianRuns({width:12,x1:0,z1:0,x2:60,z2:0,...attrs},[],()=>[],()=>0),[]);
+  for (const attrs of [{plaza:true},{round:true},{width:6},{ring:1,y1:2},{circle:[0,0,3]}])
+    assert.deepEqual(medianRuns({cls:0,width:12,x1:0,z1:0,x2:60,z2:0,...attrs},[],()=>[],()=>0),[]);
 });
 
 import { combineRoads, streetWidths } from '../public/src/corridors.mjs';
@@ -204,21 +204,21 @@ test('Bariatu map pair produces one divider with a traffic lane on either side',
   const ways = combineRoads(roads,roadNames).filter((r,i)=>roadNames[i]==='bariatumarg' && r[2].length);
   assert.equal(ways.length,1);
   const [x1,z1,x2,z2] = ways[0][2];
-  const s = {x1,z1,x2,z2,width:9};
+  const s = {cls:ways[0][0],x1,z1,x2,z2,width:9};
   assert.equal(medianRuns(s,[],()=>[],()=>0).length,1);
   const {lanes} = buildLanes([s],[]);
   assert.equal(lanes.length,2);
   assert.ok(Math.hypot(lanes[0].start.x-lanes[1].end.x,lanes[0].start.z-lanes[1].end.z)>4);
 });
 
-test('all five non-ring street classes have one physical median and two opposite lanes', () => {
+test('only yellow roads have a divider and all classes retain two opposite lanes', () => {
   assert.equal(streetWidths.length,5);
-  for (const width of streetWidths) {
+  for (const [cls,width] of streetWidths.entries()) {
     for (const elevation of [{},{y1:2,y2:5}]) {
-      const s = {x1:0,z1:0,x2:60,z2:0,width,ring:0,...elevation};
+      const s = {x1:0,z1:0,x2:60,z2:0,cls,width,ring:0,...elevation};
       const runs = medianRuns(s,[],()=>[],()=>0);
-      assert.equal(runs.length,1);
-      assert.ok(medianContact(s,runs,30,0,1));
+      assert.equal(runs.length,cls <= 2 ? 1 : 0);
+      assert.equal(Boolean(medianContact(s,runs,30,0,1)),cls <= 2);
       const {lanes} = buildLanes([s],[]);
       assert.equal(lanes.length,2);
       assert.ok(lanes[0].start.z<0 && lanes[1].start.z>0);
@@ -227,7 +227,7 @@ test('all five non-ring street classes have one physical median and two opposite
   }
 });
 test('a flyover divider follows deck height without blocking the street below', () => {
-  const s={x1:0,z1:0,x2:50,z2:0,width:8,y1:0,y2:5};
+  const s={cls:1,x1:0,z1:0,x2:50,z2:0,width:8,y1:0,y2:5};
   assert.equal(medianAtLevel(s,40,0,0),false);
   assert.equal(medianAtLevel(s,40,0,4),true);
   assert.equal(medianRuns(s,[],()=>[{width:8,x1:25,z1:-5,x2:25,z2:5}],()=>0)[0].b,50);

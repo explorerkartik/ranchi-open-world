@@ -51,9 +51,14 @@ export function signalPositions(side) {
   };
 }
 
+// The street map uses yellow for major roads and white for local streets.
+export function isMajorRoad(cls) {
+  return cls === 0 || cls === 1 || cls === 2;
+}
+
 // The same intervals drive both the visible barrier and physical clearance.
 export function medianRuns(s, squares, nearby, distanceTo) {
-  if (s.width < 8 || s.round || s.circle || (s.ring && s.y1 != null)) return [];
+  if (!isMajorRoad(s.cls) || s.plaza || s.width < 8 || s.round || s.circle || (s.ring && s.y1 != null)) return [];
   const length = Math.hypot(s.x2-s.x1, s.z2-s.z1);
   if (length < 0.2) return [];
   const dx = (s.x2-s.x1)/length, dz = (s.z2-s.z1)/length;

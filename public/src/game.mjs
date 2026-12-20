@@ -11,7 +11,7 @@ import { connectPlayers } from './multiplayer.mjs';
 import { createVehicleAudio } from './vehicle-audio.mjs';
 import { createStreetLife, hitsTraffic } from './street-life.mjs';
 import { createStreetView, drawStreetLife } from './street-view.mjs';
-import { medianAtLevel, medianRuns, medianContact, nearFootprint, clearCantilever, findRoadsidePosition, signalLayout, signalPositions } from './roadside.mjs';
+import { isMajorRoad, medianAtLevel, medianRuns, medianContact, nearFootprint, clearCantilever, findRoadsidePosition, signalLayout, signalPositions } from './roadside.mjs';
 
 const vehicleAudio = createVehicleAudio();
 // A pointer-up/click or keyboard event unlocks audio on touch and desktop browsers.
@@ -994,7 +994,6 @@ function quadStrip(pos, col, nor, x1, z1, x2, z2, w, y, c) {
 }
 const medianCache = new WeakMap();
 function roadRuns(s) {
-  if (s.plaza) return [];
   if (!medianCache.has(s)) medianCache.set(s, medianRuns(s, squares, nearby, distanceTo));
   return medianCache.get(s);
 }
@@ -1251,6 +1250,12 @@ function buildRoads(i, j, details = true) {
               );
         }
       }
+    if (!isMajorRoad(s.cls) && !junction && !s.circle) {
+      for (const side of [-1,1]) {
+        const edge = side*(width/2-0.26);
+        strip(0,d,edge,edge+side*0.15,h+0.012,h+0.012,white);
+      }
+    }
     if (s.plaza && !junction) {
       for (let w of [-3.5,3.5]) for (let a=0;a<d;a+=8)
         strip(a,Math.min(d,a+3),w-.065,w+.065,h+.009,h+.009,white);
@@ -5019,7 +5024,7 @@ function drawBigBase() {
         for (let r of segs.get(ck(i, j)) || []) roads.add(r);
     for (let edge of [true, false])
       for (let cls = 4; cls >= 0; cls--) {
-        bg.strokeStyle = edge ? '#a79f91' : cls <= 1 ? '#ffb649' : cls === 2 ? '#ffda85' : '#fff';
+        bg.strokeStyle = edge ? '#a79f91' : !isMajorRoad(cls) ? '#fff' : cls === 2 ? '#ffda85' : '#ffb649';
         bg.lineWidth = Math.max(3, ROADW[cls] * bmScale * 1.6) + (edge ? 2 : 0);
         bg.beginPath();
         for (let r of roads)
