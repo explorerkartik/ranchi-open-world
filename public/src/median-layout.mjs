@@ -89,36 +89,63 @@ export function clearApproaches(segments) {
   return traces;
 }
 
-// Pair opposite ground carriageways even when one side is split across way IDs.
-// Use one common centre line for the renderer, low-end canvas and collisions.
+// Resolve shared ground dividers before drawing or computing collisions.
+// Way labels, survey direction and yellow-road class can change along a street.
 export function alignMedians(segments, nearby) {
-  for(const s of segments) {
-    if(!ground(s) || s.serviceSide || s.ring || s.way==null || s.way===247) continue;
+  const eligible=s=>ground(s) && !s.serviceSide && s.way!==247 && s.width>=8 && length(s)>.2;
+  const roads=segments.filter(eligible);
+  const rank=new Map(roads.map((s,i)=>[s,i]));
+  for(const s of roads) {
     const d=length(s), dx=(s.x2-s.x1)/d,dz=(s.z2-s.z1)/d;
-    function offset(x,z) {
-      let best;
-      for(const side of [-1,1]) for(const r of nearby(x-side*dz*10,z+side*dx*10)) {
-        if(r.way==null || r.way===s.way || r.way===247 || r.serviceSide || r.ring || r.cls!==s.cls || !ground(r))continue;
-        // A route reference on one side may correspond to a named street on the other.
-        if(s.streetName && r.streetName && s.streetName!==r.streetName &&
-          !/^(MDR|NH|SH)\d/.test(s.streetName) && !/^(MDR|NH|SH)\d/.test(r.streetName))continue;
-        const u=r.x2-r.x1,v=r.z2-r.z1,dot=u*dx+v*dz;
-        if(dot>=-.92*length(r))continue;
-        const t=((x-r.x1)*dx+(z-r.z1)*dz)/dot;
-        if(t<-.001 || t>1.001)continue;
-        const gap=(r.z1+t*v-z)*dx-(r.x1+t*u-x)*dz;
-        if(Math.abs(gap)>20 || (best && Math.abs(gap)>=Math.abs(best.gap)))continue;
-        best={gap,way:r.way};
-      }
-      return best;
+    const x=(s.x1+s.x2)/2,z=(s.z1+s.z2)/2;
+    let best;
+    for(const side of [-1,1]) for(const r of nearby(x-side*dz*10,z+side*dx*10)) {
+      if(r===s || !rank.has(r) || !!s.ring!==!!r.ring) continue;
+      const u=r.x2-r.x1,v=r.z2-r.z1,dot=u*dx+v*dz;
+      if(Math.abs(dot)<.94*length(r)) continue;
+      const t=((x-r.x1)*dx+(z-r.z1)*dz)/dot;
+      if(t<-.001 || t>1.001) continue;
+      const gap=(r.z1+t*v-z)*dx-(r.x1+t*u-x)*dz;
+      if(Math.abs(gap)>21 || (best && Math.abs(gap)>=Math.abs(best.gap))) continue;
+      best={gap,slope:(v*dx-u*dz)/dot};
     }
-    const mid=offset((s.x1+s.x2)/2,(s.z1+s.z2)/2);
-    if(!mid)continue;
-    if(mid.way<s.way) {s.noMedian=true;continue;}
-    const a=(offset(s.x1,s.z1)?.gap??mid.gap)/2,b=(offset(s.x2,s.z2)?.gap??mid.gap)/2;
+    if(!best) continue;
+    const a=best.gap/2-d*best.slope/4,b=best.gap/2+d*best.slope/4;
     s.median={...s,x1:s.x1-a*dz,z1:s.z1+a*dx,x2:s.x2-b*dz,z2:s.z2+b*dx};
     const ratio=length(s.median)/d;
     if(s.keepFrom!=null)s.median.keepFrom=s.keepFrom*ratio;
     if(s.keepTo!=null)s.median.keepTo=s.keepTo*ratio;
+  }
+
+  // Process longer spans first so split ways cannot erase a longer continuation.
+  // Index accepted spans globally, including those across rendering tile edges.
+  const cells=new Map();
+  roads.sort((a,b)=>length(b)-length(a) || (a.way??Infinity)-(b.way??Infinity) || rank.get(a)-rank.get(b));
+  for(const s of roads) {
+    const m=s.median||s,d=length(m),dx=(m.x2-m.x1)/d,dz=(m.z2-m.z1)/d;
+    let lo=m.keepFrom??0,hi=m.keepTo??d;
+    const keys=[];
+    for(let i=Math.floor((Math.min(m.x1,m.x2)-7)/32);i<=Math.floor((Math.max(m.x1,m.x2)+7)/32);i++)
+      for(let j=Math.floor((Math.min(m.z1,m.z2)-7)/32);j<=Math.floor((Math.max(m.z1,m.z2)+7)/32);j++)
+        keys.push(i+','+j);
+    for(const q of new Set(keys.flatMap(k=>cells.get(k)||[]))) {
+      if(!!s.ring!==!!q.ring || Math.abs(dx*q.dx+dz*q.dz)<.94) continue;
+      const x=q.x-m.x1,z=q.z-m.z1;
+      const start=x*dx+z*dz,end=start+q.len*(dx*q.dx+dz*q.dz);
+      const a=Math.max(lo,Math.min(start,end)),b=Math.min(hi,Math.max(start,end));
+      if(b-a<.01) continue;
+      const t=((a+b)/2-start)/(dx*q.dx+dz*q.dz);
+      if(Math.abs((z+t*q.dz)*dx-(x+t*q.dx)*dz)>12) continue;
+      if(a-lo<.2) lo=b;
+      else if(hi-b<.2) hi=a;
+    }
+    if(hi-lo<.2){s.noMedian=true;continue;}
+    if(lo>0)m.keepFrom=lo;
+    if(hi<d)m.keepTo=hi;
+    const span={x:m.x1+lo*dx,z:m.z1+lo*dz,dx,dz,len:hi-lo,ring:s.ring};
+    for(const k of keys) {
+      if(!cells.has(k))cells.set(k,[]);
+      cells.get(k).push(span);
+    }
   }
 }
