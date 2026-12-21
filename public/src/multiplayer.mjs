@@ -3,8 +3,9 @@
 export function connectPlayers({ profile, state, join, remove, status }) {
   const others = new Map();
   const net = { ws: null, id: 0, on: false, others, connect, hello, send, handle };
+  let retries = 0;
   function sendObject(obj) {
-    if (net.on && net.ws.readyState === 1) net.ws.send(JSON.stringify(obj));
+    if (net.on && net.ws.readyState === 1 && (obj.t !== 'st' || net.ws.bufferedAmount < 16384)) net.ws.send(JSON.stringify(obj));
   }
   function send() {
     sendObject({ t: 'st', ...state() });
@@ -21,10 +22,12 @@ export function connectPlayers({ profile, state, join, remove, status }) {
   }
   function connect() {
     if (!/^https?:$/.test(location.protocol)) return;
+    if (net.ws && net.ws.readyState < 2) return;
     const ws = (net.ws = new WebSocket(
       (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws'
     ));
     ws.onopen = () => {
+      retries = 0;
       net.on = true;
       update();
       hello();
@@ -39,11 +42,12 @@ export function connectPlayers({ profile, state, join, remove, status }) {
       handle(m);
     };
     ws.onclose = () => {
+      if (net.ws !== ws) return;
       net.on = false;
       others.forEach(remove);
       others.clear();
       update();
-      setTimeout(connect, 3000);
+      setTimeout(connect, Math.min(15000, 1000 * 2 ** retries++) + Math.random() * 400);
     };
   }
   function upsert(p) {
@@ -65,8 +69,10 @@ export function connectPlayers({ profile, state, join, remove, status }) {
       steer: p.steer || 0,
       lights: p.lights,
       brake: p.brake,
-      seen: false
+      seen: true
     });
+    o.group?.position?.set(o.tx, o.ty, o.tz);
+    if (o.group?.rotation) o.group.rotation.y = o.th;
     others.set(p.id, o);
   }
   function handle(m) {

@@ -124,7 +124,7 @@ const cleanName = (s) =>
     .slice(0, 14) || 'Player';
 
 wss.on('connection', (ws) => {
-  if (players.size >= MAX_PLAYERS) {
+  if (wss.clients.size > MAX_PLAYERS) {
     ws.close(1013, 'full');
     return;
   }
@@ -146,15 +146,13 @@ wss.on('connection', (ws) => {
     m: 0,
     v: 0
   };
-  players.set(id, me);
+
   ws.isAlive = true;
   ws.on('pong', () => {
     ws.isAlive = true;
   });
 
   ws.send(JSON.stringify({ t: 'init', id, players: [...players.values()] }));
-  broadcast({ t: 'join', p: me }, ws);
-
   ws.on('message', (data) => {
     let m;
     try {
@@ -164,13 +162,14 @@ wss.on('connection', (ws) => {
     }
     if (!m || typeof m !== 'object') return;
     if (m.t === 'hello') {
+      players.set(id, me);
       me.name = cleanName(m.name);
       me.c = Math.abs(parseInt(m.c, 10) || 0) % 8;
       me.model = validModel(m.model) ? m.model : me.c % 4;
       me.actor = Number.isInteger(m.actor) && m.actor >= 0 && m.actor < 4 ? m.actor : 0;
       me.paint = Number.isInteger(m.paint) && m.paint >= 0 && m.paint < 4 ? m.paint : 0;
       broadcast({ t: 'join', p: me }, ws);
-    } else if (m.t === 'st') {
+    } else if (m.t === 'st' && players.has(id)) {
       me.x = num(m.x, 60000);
       me.z = num(m.z, 60000);
       me.h = num(m.h, 7);
@@ -184,7 +183,7 @@ wss.on('connection', (ws) => {
     }
   });
   ws.on('close', () => {
-    players.delete(id);
+    if (!players.delete(id)) return;
     dirty.delete(id);
     broadcast({ t: 'leave', id });
   });
