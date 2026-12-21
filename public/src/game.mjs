@@ -1750,6 +1750,7 @@ var chunks = new Map(),
   focusKey = '',
   lastScan = 0;
 function disposeMesh(m) {
+  if (m.userData.garden) m.dispose();
   if (m.userData.sign) {
     if(m.isInstancedMesh)m.dispose();
     m.material.map.dispose();
@@ -1794,7 +1795,7 @@ function updateChunks(px, pz, budget) {
       if (c2.road) scene.add(c2.road);
       else c2.road = null;
     } else {
-      c2.bld = buildBuildings(c2.i, c2.j);
+      c2.bld = buildGarden(c2.i, c2.j, buildBuildings(c2.i, c2.j));
       if (c2.bld)
         c2.bld.meshes.forEach(function (m) {
           scene.add(m);
@@ -2303,49 +2304,142 @@ var BEACON = {
 // Index into the bundled 2026-12-18 label snapshot.
 
 // Board normals point towards traffic coming from Hanuman Mandir.
+// Index by edge location, so a long park remains visible near either end.
+const gardenCells = new Map();
 function gardenEdges(m) {
-  const stone=new THREE.BoxGeometry(1,1,1), trunk=new THREE.CylinderGeometry(.1,.21,3,6);
-  const crown=new THREE.IcosahedronGeometry(1.65,0);
-  for(let poly of m.green||[]){
-    const X=poly.filter((_,i)=>!(i%2)),Z=poly.filter((_,i)=>i%2);
-    const x=(Math.min(...X)+Math.max(...X))/2,z=(Math.min(...Z)+Math.max(...Z))/2;
-    const g=new THREE.Group();
-    g.position.set(x,0,z);
-    landmarks.push(g);
-    scene.add(g);
-    const batch=[[],[],[],[]], transform=new THREE.Object3D();
-    function add(i,X,Y,Z,w=1,angle=0){
-      transform.position.set(X,Y,Z);transform.rotation.y=angle;
-      transform.scale.set(w,i===0 ? .73 : 1,i===0 ? .17 : 1);
-      transform.updateMatrix();batch[i].push(transform.matrix.clone());
-    }
-    const free=(a,b)=>!nearby(a,b).some(s=>s.y1==null&&distanceTo(s,a,b)<s.width/2+3)&&!inWater(a,b);
-    for(let i=0;i<poly.length;i+=2){
-      let a=poly[i],b=poly[i+1],dx=poly[(i+2)%poly.length]-a,dz=poly[(i+3)%poly.length]-b,L=Math.hypot(dx,dz);
-      if(L<.1)continue;
-      let n=Math.ceil(L/4);
-      for(let k=0;k<n;k++){
-        let u=a+dx*(k+.5)/n,v=b+dz*(k+.5)/n;
-        if(!free(u,v)||!free(u-dx/2/n,v-dz/2/n)||!free(u+dx/2/n,v+dz/2/n))continue;
-        add(0,u-x,.365,v-z,L/n,Math.atan2(-dz,dx));
-        if(k%3===0){
-          let A=u+Math.sign(x-u)*2.2,B=v+Math.sign(z-v)*2.2;
-          if(inPoly(poly,A,B)&&free(A,B)){
-            add(1,A-x,1.5,B-z);
-            add(2+k%2,A-x,3.4,B-z);
-          }
-        }
+  gardenCells.clear();
+  for (const poly of m.green || []) {
+    if (poly.length < 6) continue;
+    let area = 0;
+    for (let i = 0, j = poly.length - 2; i < poly.length; j = i, i += 2)
+      area += poly[j] * poly[i+1] - poly[i] * poly[j+1];
+    const side = Math.sign(area);
+    for (let i = 0; i < poly.length; i += 2) {
+      const a = poly[i], b = poly[i+1];
+      const dx = poly[(i+2)%poly.length]-a, dz = poly[(i+3)%poly.length]-b;
+      const length = Math.hypot(dx,dz);
+      if (length < .1) continue;
+      const n = Math.ceil(length/3);
+      for (let k = 0; k < n; k++) {
+        const x = a+dx*(k+.5)/n, z = b+dz*(k+.5)/n;
+        const key = ck(Math.floor(x/CH),Math.floor(z/CH));
+        if (!gardenCells.has(key)) gardenCells.set(key,[]);
+        gardenCells.get(key).push({poly,x,z,dx:dx/n,dz:dz/n,side,k});
       }
     }
-    batch.forEach((items,i)=>{
-      if(!items.length)return;
-      const mesh=new THREE.InstancedMesh([stone,trunk,crown,crown][i],lam([0xb09976,0x664321,0x46733a,0x305c32][i]),items.length);
-      items.forEach((matrix,j)=>mesh.setMatrixAt(j,matrix));
-      mesh.frustumCulled=false;g.add(mesh);
-    });
   }
 }
+function buildGarden(i,j,buildings) {
+  if (MAP.demo) return buildings;
+  const edges = gardenCells.get(ck(i,j)) || [];
+  const roads = segs.get(ck(i,j)) || [];
+  if (!edges.length && !roads.length) return buildings;
+  const footprintBins = new Map();
+  for (let a=i-1;a<=i+1;a++) for (let b=j-1;b<=j+1;b++)
+    for (const f of buildingsAt(a,b))
+      if (f.pts && f.x1>=i*CH-60 && f.x0<=(i+1)*CH+60 &&
+          f.z1>=j*CH-60 && f.z0<=(j+1)*CH+60) {
+        for (let u=Math.floor((f.x0-4)/16);u<=Math.floor((f.x1+4)/16);u++)
+          for (let v=Math.floor((f.z0-4)/16);v<=Math.floor((f.z1+4)/16);v++) {
+            const key = ck(u,v);
+            if (!footprintBins.has(key)) footprintBins.set(key,[]);
+            footprintBins.get(key).push(f);
+          }
+      }
+  const localSites = sites.filter(s => Math.abs(s.x-(i+.5)*CH)<CH*1.5 && Math.abs(s.z-(j+.5)*CH)<CH*1.5);
+  const junctions = squares.filter(q => Math.abs(q.x-(i+.5)*CH)<CH && Math.abs(q.z-(j+.5)*CH)<CH);
+  const occupied = (x,z,r) => footprintBins.get(ck(Math.floor(x/16),Math.floor(z/16)))
+    ?.some(f => nearFootprint(x,z,r,f));
 
+  const out = buildings || {meshes:[],boxes:[]};
+  const batch = [[],[],[],[],[]], transform = new THREE.Object3D();
+  function add(id,x,y,z,w=1,h=1,d=1,angle=0) {
+    transform.position.set(x,y,z);
+    transform.rotation.y = angle;
+    transform.scale.set(w,h,d);
+    transform.updateMatrix();
+    batch[id].push(transform.matrix.clone());
+  }
+  const free = (x,z) => !nearby(x,z).some(s =>
+    (s.y1 == null || Math.min(s.y1,s.y2 ?? 0)<2) && distanceTo(s,x,z)<s.width/2+3
+  ) && !inWater(x,z) && !occupied(x,z,1.3) &&
+    !localSites.some(s => Math.hypot(x-s.x,z-s.z)<Math.max(16,(s.front||0)/2+5) ||
+      (s.outline && inPoly(s.outline,x,z))) &&
+    !junctions.some(q => Math.hypot(x-q.x,z-q.z)<q.radius+6);
+  for (const {poly,x,z,dx,dz,side,k} of edges) {
+    const len = Math.hypot(dx,dz), angle = Math.atan2(-dz,dx);
+    const nx = -side*dz/len, nz = side*dx/len;
+    // Keep crossings open. Only move an obstructed edge into its own plot.
+    for (const offset of [0,1,2,3,4,5,6]) {
+      const u = x+nx*offset, v = z+nz*offset;
+      if (![0,-.5,.5].every(t => free(u+t*dx,v+t*dz) &&
+          (!offset || inPoly(poly,u+t*dx,v+t*dz)))) continue;
+      add(0,u,.56,v,len,1.12,.21,angle);
+      add(1,u,1.17,v,len,.1,.29,angle);
+      add(1,u-dx/2,.66,v-dz/2,.34,1.32,.34,angle);
+      if (k%4 === 0) {
+        const a = u+nx*2.2, b = v+nz*2.2;
+        if (inPoly(poly,a,b) && free(a,b)) {
+          add(2,a,1.5,b);
+          add(3+(k/4)%2,a,3.4,b);
+        }
+      }
+      break;
+    }
+  }
+  // Unlabelled green ground has no parcel outlines. Follow the open frontage
+  // on both sides of streets, leaving setbacks for buildings and junctions.
+  const protectedEdges = new Set();
+  for (let a=i-1;a<=i+1;a++) for (let b=j-1;b<=j+1;b++)
+    for (const e of gardenCells.get(ck(a,b)) || [])
+      protectedEdges.add(ck(Math.floor(e.x/10),Math.floor(e.z/10)));
+  function open(x,z) {
+    if (protectedEdges.size) {
+      const a = Math.floor(x/10), b = Math.floor(z/10);
+      for (let u=a-1;u<=a+1;u++) for (let v=b-1;v<=b+1;v++)
+        if (protectedEdges.has(ck(u,v))) return false;
+    }
+    return free(x,z) && !occupied(x,z,4);
+  }
+  for (const s of roads) {
+    if (s.y1 != null || s.round || s.ring || s.serviceSide || s.circle) continue;
+    const dx=s.x2-s.x1, dz=s.z2-s.z1, L=Math.hypot(dx,dz);
+    if (L < 2) continue;
+    const n=Math.ceil(L/4), angle=Math.atan2(-dz,dx);
+    for (const side of [-1,1]) {
+      const nx=-side*dz/L, nz=side*dx/L;
+      const x=s.x1+nx*(s.width/2+4.6), z=s.z1+nz*(s.width/2+4.6);
+      let start=-1;
+      for (let t=0;t<=n;t++) {
+        const u=x+dx*(t+.5)/n, v=z+dz*(t+.5)/n;
+        if (t<n && open(u,v) && open(u+nx*5,v+nz*5) &&
+            free(u-dx/(2*n),v-dz/(2*n)) && free(u+dx/(2*n),v+dz/(2*n))) {
+          if (start<0) start=t;
+          continue;
+        }
+        if (start<0) continue;
+        const mid=(start+t)/(2*n), width=L*(t-start)/n;
+        add(0,x+dx*mid,.56,z+dz*mid,width,1.12,.21,angle);
+        add(1,x+dx*mid,1.17,z+dz*mid,width,.10,.29,angle);
+        for (let p=start;p<t;p+=2)
+          add(1,x+dx*p/n,.66,z+dz*p/n,.34,1.32,.34,angle);
+        start=-1;
+      }
+    }
+  }
+  const colors = [0xb09976,0x685645,0x664321,0x46733a,0x305c32];
+  batch.forEach((items,id) => {
+    if (!items.length) return;
+    const geometry = id < 2 ? new THREE.BoxGeometry(1,1,1) :
+      id === 2 ? new THREE.CylinderGeometry(.1,.21,3,6) : new THREE.IcosahedronGeometry(1.65,0);
+    const mesh = new THREE.InstancedMesh(geometry,lam(colors[id]),items.length);
+    items.forEach((matrix,index) => mesh.setMatrixAt(index,matrix));
+    mesh.frustumCulled = false;
+    mesh.userData.garden = true;
+    out.meshes.push(mesh);
+  });
+  return out;
+}
 function ratuWayfinding(m) {
   if (m.demo) return;
   const grave=m.labels.find(p=>/^Qabristan$/i.test(p[0]));
@@ -3987,8 +4081,8 @@ function traffic(x, z, now) {
     }
   }
   let hud = $('signalHud');
-  hud.hidden = !focus || !!insideMall;
-  if (!focus) return;
+  hud.hidden = mode !== 'car' || !focus || !!insideMall;
+  if (hud.hidden) return;
   let q = focus,
     dx = x - q.x,
     dz = z - q.z;
@@ -6453,7 +6547,8 @@ Promise.all([
     P.x = spawn.x;
     P.z = spawn.z;
     P.mesh.position.set(P.x, 0, P.z);
-    updateChunks(spawn.x, spawn.z, 200);
+    // Build the nearest 3x3 cells first, then stream remaining rings per frame.
+    updateChunks(spawn.x, spawn.z, 18);
     if (m.demo) $('demo').hidden = false;
     else if (!blocks.size) {
       $('demo').hidden = false;
