@@ -20,7 +20,7 @@ npm test
 
 Use the Python command with --write to regenerate the survey module from the same snapshot. Review source changes before switching snapshots. IDs used in the game are tied to the order of map-data/roads-*.json.
 
-## 42 junction neighbourhoods
+## 43 junction neighbourhoods
 
 The counts above describe the earlier citywide import. For the current junction pass run
 
@@ -30,6 +30,8 @@ node tools/audit-chowks.mjs --json > chowks.json
 python tools/check-chowks.py eastern-zone-261220.osm.pbf chowks.json
 ```
 
-Use --write on the last command only to regenerate chowk-directions.mjs from the pinned extract. The JS check covers 250 m around each junction, including segments that cross the disc without an interior vertex. Neighbourhoods overlap. All 1,312 distinct original ways match the source within 0.15 m. The game keeps their original centre lines and shared vertices through corridor merging. It retains the Kutchery gameplay roundabout and custom local labels. East Jail Road Chowk has a separate four-way node near the Nucleus Mall junction.
+Use --write on the last command only to regenerate chowk-directions.mjs from the pinned extract. The JS check covers 250 m around each junction, including segments that cross the disc without an interior vertex. Neighbourhoods overlap. All 1,347 distinct original ways match the source within 0.15 m. The game keeps their original centre lines and shared vertices through corridor merging. It retains the Kutchery gameplay roundabout and custom local labels. East Jail Road Chowk has a separate four-way node near the Nucleus Mall junction.
 
-The extract supplies 193 one-way ways for NPC traffic and routing, including implicit roundabout directions. This does not model all turn restrictions or prohibit the player from driving against traffic. Ten additional residential ways touch the southern Chandni Chowk neighbourhood just outside the city crop. The remaining unmatched features are 14 paths, four footways and one rest area. They are excluded from driving. This checks map geometry and connectivity, not road surface conditions or street-level imagery.
+The extract supplies 208 one-way ways for NPC traffic and routing, including implicit roundabout directions. This does not model all turn restrictions or prohibit the player from driving against traffic. Ten additional residential ways touch the southern Chandni Chowk neighbourhood just outside the city crop. The remaining unmatched features are 14 paths, four footways and one rest area. They are excluded from driving. This checks map geometry and connectivity, not road surface conditions or street-level imagery.
+
+Kantatoli Chowk is the 43rd junction. The extra flyover is a gameplay reconstruction and excluded from the counts above. The deck follows the midpoint of two chains of OSM ways between the southern and northern splits. Width (15 m), clearance to the road surface (6.4 m), gradients and pier spacing are game design parameters. Both original surface routes remain in the map. In Places select either Kantatoli Flyover ramp to approach the deck, or Kantatoli Chowk to visit the ground crossing.

@@ -109,3 +109,27 @@ function pairWays(roads,names,localPass,locked) {
 
 // Metres across both travel lanes, including the central kerb.
 export const streetWidths = Object.freeze([10, 10, 9, 8, 8]);
+
+// Gameplay reconstruction along Old Hazaribagh Road. Sample the two source
+// carriageways before averaging/merging. Keep the streets underneath connected.
+export function kantatoliFlyover(roads) {
+  const north=[19132,19387,19396,19395,19409,19134,19135,19450,19451,76,19463,17962,72,19403,19404,19391];
+  const south=[19392,19402,19401,17963,19460,19462,19461,19133,19453,19452,19137,19136,19410,19393,19394,19384];
+  function trace(ids) {
+    const points=[];
+    for (const id of ids) {
+      const p=roads[id]?.[2];
+      if (!p || (points.length && (points.at(-2)!==p[0] || points.at(-1)!==p[1]))) return null;
+      points.push(...p.slice(points.length?2:0));
+    }
+    return measure(points);
+  }
+  const a=trace(north), b=trace(south);
+  if (!a || !b) return null;
+  const path=[], n=Math.ceil((a.length+b.length)/48);
+  for (let i=0;i<=n;i++) {
+    const [x,z]=a.at(i/n), [u,v]=b.at(1-i/n);
+    path.push((x+u)/2,(z+v)/2);
+  }
+  return [2,0,path,1,'Kantatoli Flyover'];
+}

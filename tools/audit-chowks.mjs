@@ -9,7 +9,7 @@ const roads=fs.readdirSync('map-data').sort().filter(f=>f.startsWith('roads-'))
   .flatMap(f=>JSON.parse(fs.readFileSync('map-data/'+f)));
 addChowks(m);
 const zones=chowkSeeds(m).map(({name,x,z})=>[name,x,z]);
-assert.equal(zones.length,42);
+assert.equal(zones.length,43);
 if(process.argv.includes('--json')) {
   console.log(JSON.stringify(zones));
   process.exit(0);

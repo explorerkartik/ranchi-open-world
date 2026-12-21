@@ -3,7 +3,7 @@ import { ratuShops, deshpran, freshWay, deshpranWay, shaniWay } from './ratu-sho
 import { addStreetLabels, streetNames, applySurveyLabels, searchAlias, mapFeatures, extraRoads } from './street-names.mjs';
 import { chowkRoads, chowkSeeds, addChowks } from './chowks.mjs';
 import { directions, edgeRoads } from './chowk-directions.mjs';
-import { streetWidths } from './corridors.mjs';
+import { kantatoliFlyover, streetWidths } from './corridors.mjs';
 import { contourFixes, businessIDs, fuelStops, roadNames, buildingUses, buildingContours } from './city-data.mjs';
 import { integrate } from './drive.mjs';
 import { CARCOL, createGarage } from './vehicles.mjs';
@@ -639,9 +639,20 @@ function prepare(m) {
   const nearChowk = (x,z,range) => !m.demo && surveyed.some(([,a,b]) =>
     Math.abs(x-a)<=range && (x-a)**2+(z-b)**2<=range*range);
   if (!m.demo) {
+    const sourceRoads=m.roads;
     m.roads=chowkRoads(m.roads,roadNames,surveyed);
     m.roads.push(...extraRoads, ...edgeRoads);
     facingShops=ratuShops(m.roads);
+    const flyover=kantatoliFlyover(sourceRoads);
+    if (flyover) {
+      m.roads.push(flyover);
+      const p=flyover[2];
+      for (const [end,label] of [[0,'South'],[p.length-2,'North']]) {
+        const i=end ? end-2 : 2;
+        const x=p[end], z=p[end+1], heading=Math.atan2(p[i]-x,p[i+1]-z);
+        m.places.push({name:flyover[4]+' · '+label+' Ramp',kind:'road',x,z,heading});
+      }
+    }
   } else facingShops=[];
   // Continuous slopes on consecutive mapped bridge spans.
   const ends = new Map();
@@ -658,7 +669,8 @@ function prepare(m) {
     let total = 0,
       along = 0;
     if (r[3]) for (let k = 2; k < p.length; k += 2) total += Math.hypot(p[k] - p[k - 2], p[k + 1] - p[k - 1]);
-    const rise = (d) =>
+    const flyover = r[4]==='Kantatoli Flyover';
+    const rise = (d) => flyover ? Math.max(0,Math.min(6.4,d*.055,(total-d)*.055)) :
       Math.min(
         5.8,
         ends.get(p.slice(0, 2).join()) > 1 ? 5.8 : d * 0.085,
@@ -704,7 +716,7 @@ function prepare(m) {
         if (len < 0.01) continue;
         let segment = {
           oneway: m.demo ? 0 : directions[ri] || 0,
-          templeLane: !m.demo && ri===991, way: ri, streetName: wayNames[ri],
+          templeLane: !m.demo && ri===991, way: ri, streetName: flyover ? r[4] : wayNames[ri],
           x1: sx,
           z1: sz,
           x2: ex,
@@ -717,6 +729,17 @@ function prepare(m) {
           segment.plaza = true;
           segment.width = 14;
           segment.streetName = 'Plaza Chowk Road';
+        }
+        if (flyover) {
+          segment.flyover=true;
+          segment.width=15;
+          // Match the edge normals on both sides of a bend to close deck seams.
+          const normal=(j)=>{
+            const a=Math.max(0,j-2), b=Math.min(p.length-2,j+2);
+            const u=p[b]-p[a], v=p[b+1]-p[a+1], d=Math.hypot(u,v);
+            return [-v/d,u/d];
+          };
+          segment.normals=[normal(i),normal(i+2)];
         }
         if (r[3]) {
           segment.y1 = rise(along);
@@ -756,7 +779,8 @@ function prepare(m) {
       if (part) part.circle = [x, z, radius];
     }
   // Bridge short, aligned breaks only, avoiding unrelated parallel roads.
-  for (let [cls, ring, p] of m.roads) {
+  for (let [cls, ring, p, ,name] of m.roads) {
+    if (name==='Kantatoli Flyover') continue;
     if (p.length < 4) continue;
     for (let i of [0, p.length - 2]) {
       let j = i === 0 ? 2 : i - 2,
@@ -1236,7 +1260,10 @@ function buildRoads(i, j, details = true) {
         u = (z1 - z2) / L,
         v = (x2 - x1) / L;
       function edge(t, b, H) {
-        return [x1 + (x2 - x1) * t + u * b, y + (Y - y) * t + H, z1 + (z2 - z1) * t + v * b];
+        const n=s.normals;
+        const U=n ? n[0][0]*(1-t)+n[1][0]*t : u;
+        const V=n ? n[0][1]*(1-t)+n[1][1]*t : v;
+        return [x1 + (x2 - x1) * t + U * b, y + (Y - y) * t + H, z1 + (z2 - z1) * t + V * b];
       }
       function band(a, b, h, H, color) {
         let A = edge(0, a, h),
@@ -1247,6 +1274,15 @@ function buildRoads(i, j, details = true) {
         face(A, C, D, color);
       }
       band(-w, w, 0, 0, c);
+      if (s.flyover) {
+        band(w,-w,-.55,-.55,[.32,.33,.34]);
+        for (const k of [-1,1]) for (let t=0;t<L;t+=8) {
+          const a=t/L,b=Math.min(1,(t+3.6)/L),offset=k*w/2;
+          const A=edge(a,offset-.08,.018),B=edge(b,offset-.08,.018);
+          const C=edge(b,offset+.08,.018),D=edge(a,offset+.08,.018);
+          face(A,B,C,white); face(A,C,D,white);
+        }
+      }
       if (s.ring) band(-0.09, 0.09, 0.018, 0.018, white);
       else {
         const onDeck = (t,w,height) => edge(t/L,w,height);
@@ -1280,7 +1316,10 @@ function buildRoads(i, j, details = true) {
       }
       if (L > 14 && Math.min(y, Y) > 3) {
         let a = edge(0.5, 0, -0.12);
-        if (!nearby(a[0], a[2]).some((t) => t.y1 == null && distanceTo(t, a[0], a[2]) < t.width / 2 + 1.3))
+        // A pier fits in the protected median only outside side-street openings.
+        const clear=s.flyover ? s.pillarStrip && pillarRuns(s).some(r=>r.a+1<L/2 && r.b-1>L/2)
+          : !nearby(a[0], a[2]).some((t) => t.y1 == null && distanceTo(t, a[0], a[2]) < t.width / 2 + 1.3);
+        if (clear)
           for (let k = 0; k < 10; k++) {
             let pt = (i, H) => [a[0] + Math.cos((i * PI) / 5), H, a[2] + Math.sin((i * PI) / 5)];
             face(pt(k, 0), pt(k + 1, 0), pt(k, a[1]), black);
@@ -3406,6 +3445,9 @@ function roadsideClear({ px, pz, side, dx, dz }, reach = 5.1, margin = 0.65) {
   if (nearby(px, pz).some((s) => distanceTo(s, px, pz) <= s.width / 2 + 0.3) || inWater(px, pz)) return false;
   if (squares.some((q) => Math.hypot(q.x - px, q.z - pz) < 6)) return false;
   const directionX = -side * dz, directionZ = side * dx;
+  // Keep the entire overhead sign outside the elevated carriageway.
+  const tipX=px+directionX*reach, tipZ=pz+directionZ*reach;
+  if (nearby(tipX,tipZ).some(s=>s.flyover && distanceTo(s,tipX,tipZ)<s.width/2+margin)) return false;
   let footprints = [];
   const ci = Math.floor(px / CH), cj = Math.floor(pz / CH);
   // Include neighbouring cells: a facade can cross a streaming boundary.
@@ -3797,7 +3839,7 @@ function nextSquare(x, z, fx, fz, segment) {
   let best = null,
     cost = Infinity;
   for (let s of segment ? [segment] : nearby(x, z)) {
-    if (!s.A) continue;
+    if (!s.A || (!segment && s.flyover)) continue;
     let u = s.x2 - s.x1,
       v = s.z2 - s.z1,
       l = Math.hypot(u, v),
@@ -3828,7 +3870,7 @@ function exitStreet(x, z, dx, dz) {
   for (let step = 0; step < 14; step++) {
     let best, score = -Infinity;
     for (const s of nearby(x,z)) {
-      if (!s.A || s.round || (node && s.A !== node && s.B !== node)) continue;
+      if (!s.A || s.flyover || s.round || (node && s.A !== node && s.B !== node)) continue;
       const gap = distanceTo(s,x,z);
       if (gap > 6) continue;
       const u = s.x2-s.x1, v = s.z2-s.z1, len = Math.hypot(u,v);
@@ -4137,7 +4179,7 @@ function traffic(x, z, now) {
     }
   }
   let hud = $('signalHud');
-  hud.hidden = mode !== 'car' || !focus || !!insideMall;
+  hud.hidden = mode !== 'car' || !focus || !!insideMall || car.level>2;
   if (hud.hidden) return;
   let q = focus,
     dx = x - q.x,
@@ -4376,6 +4418,15 @@ function setupPlaces() {
       '</small>';
     b.addEventListener('click', function () {
       $('places').hidden = true;
+      if (pl.heading!=null) {
+        teleport(pl.x,pl.z);
+        const actor=mode==='car'?car:P;
+        actor.x=pl.x+Math.cos(pl.heading)*3.3;
+        actor.z=pl.z-Math.sin(pl.heading)*3.3;
+        if(mode==='car') car.h=pl.heading;
+        yaw=pl.heading+PI;
+        return;
+      }
       if (pl.kind === 'fuel') {
         teleport(pl.road.x, pl.road.z);
         return;
@@ -5712,6 +5763,14 @@ function drawBigBase() {
           }
         bg.stroke();
       }
+    bg.strokeStyle='#126880';
+    bg.lineWidth=Math.max(3,12*bmScale);
+    bg.beginPath();
+    for(const r of roads) if(r.flyover) {
+      bg.moveTo((r.x1-bmOx)*bmScale,(r.z1-bmOz)*bmScale);
+      bg.lineTo((r.x2-bmOx)*bmScale,(r.z2-bmOz)*bmScale);
+    }
+    bg.stroke();
     if (!MAP.demo) {
       bg.save();
       bg.setLineDash([5,5]);
@@ -5940,9 +5999,11 @@ function updateLoc(x, z) {
   showBoards(x, z);
   let h = mode === 'car' ? car.h : yaw + PI;
   const fx = Math.sin(h), fz = Math.cos(h);
-  const here = squares.find(q => Math.hypot(q.x-x,q.z-z) <= 35);
+  const height=mode==='car' ? car.level : P.level;
+  const upper=height>1 && nearby(x,z).find(s=>s.flyover && distanceTo(s,x,z)<8);
+  const here = !upper && squares.find(q => Math.hypot(q.x-x,q.z-z) <= 35);
   $('loc').classList.toggle('junction', !!here);
-  let next = nextSquare(x, z, fx, fz);
+  let next = nextSquare(x, z, fx, fz, upper || undefined);
   $('nextChowk').textContent = next
     ? 'Next' + ' · ' + next.name + ' · ' + km(next)
     : '';
@@ -5985,7 +6046,7 @@ function updateLoc(x, z) {
       best = p;
     }
   }
-  let road = nearestRoad(x, z, 12);
+  let road = nearestRoad(x, z, 12, !upper && !(height>1));
   if (!MAP.demo && bd >= 35) {
     let nearest = 65;
     for (let [n, X, Z, angle] of localNames) {
@@ -6000,6 +6061,12 @@ function updateLoc(x, z) {
   if (nearby(x, z).some((r) => r.ring && distanceTo(r, x, z) < 10)) zone = 'Ring Road';
   if (road?.streetName && road.d < road.width / 2 + 3) zone = road.streetName;
   $('zone').textContent = zone === 'Ranchi' ? 'Ranchi · Jharkhand' : zone + ' · Ranchi';
+  if (upper) {
+    $('zone').textContent='Kantatoli · Ranchi';
+    locEl.textContent=upper.streetName;
+    $('nearbyPlace').textContent='';
+    return;
+  }
   if (here) {
     locEl.textContent = here.name;
     $('nearbyPlace').textContent = '';

@@ -2,6 +2,7 @@ import { combineRoads } from './corridors.mjs';
 
 export function addChowks(m) {
   m.junctions.push(['Plaza Chowk', 2226.9, -2999.7]);
+  m.junctions.push(['Kantatoli Chowk',3626,-2248]);
   for (const [name,x,z,angle] of m.labels)
     if (angle != null && /^(Birsa|Vivekanand|Sujata|Anandpuri|Ganesh Narayan Sabu|Baghan|Jagarnath Pur) Chowk$/i.test(name))
       m.junctions.push([name,x,z]);

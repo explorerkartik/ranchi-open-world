@@ -135,6 +135,27 @@ async function drive(p) {
     await a.locator('#play').click();
     await tick(a, 4);
     assert.equal(await a.evaluate(() => new Set(__rw.pickups.map((k) => [k.x, k.z].join())).size), 10);
+    await a.evaluate(() => {
+      const {deck,map}=__rw;
+      const path=map().roads.find(r=>r[4]==='Kantatoli Flyover')[2];
+      const points=Array.from({length:path.length/2},(_,i)=>path.slice(2*i,2*i+2));
+      for(const route of [points,points.slice().reverse()]) {
+        let y=0;
+        for(let i=1;i<route.length;i++) {
+          const [x,z]=route[i-1], dx=route[i][0]-x, dz=route[i][1]-z;
+          const d=Math.hypot(dx,dz);
+          for(let t=0;t<d;t+=1) {
+            const X=x+(dx*t+dz*3.4)/d, Z=z+(dz*t-dx*3.4)/d;
+            const h=deck(X,Z,y);
+            if(Math.abs(h-y)>.3 || (i>7 && i<route.length-7 && h<6))
+              throw Error('Broken Kantatoli deck at '+i);
+            y=h;
+          }
+        }
+        if(y>.3) throw Error('Ramp did not return to ground');
+      }
+      if(deck(3626,-2248,0)>1) throw Error('Ground traffic jumped onto flyover');
+    });
     const nav = await a.evaluate(() => {
       const { squares, nextSquare, junctionExits } = __rw;
       let approaches = 0, forward = 0, compass = 0;
@@ -149,7 +170,7 @@ async function drive(p) {
         if (!arm.destination) throw Error('Blank exit at '+q.name);
         if (/^(North|South|East|West)(-east|-west)?$/.test(arm.destination)) compass++;
       }
-      if (squares.length !== 42 || !squares.some(q => q.name === 'Plaza Chowk Road')) throw Error('Missing junction');
+      if (squares.length !== 43 || !squares.some(q => q.name === 'Kantatoli Chowk' && q.arms.length) || !squares.some(q => q.name === 'Plaza Chowk Road')) throw Error('Missing junction');
       const lalpur = squares.find(q => q.name === 'Lalpur Chowk');
       return [approaches,forward,compass,junctionExits(lalpur,1,0),junctionExits(lalpur,-1,0)];
     });
