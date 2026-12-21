@@ -1,3 +1,4 @@
+import { clearApproaches, alignMedians } from './median-layout.mjs';
 import { ratuShops, deshpran, freshWay, deshpranWay, shaniWay } from './ratu-shops.mjs';
 import { addStreetLabels, streetNames, applySurveyLabels, searchAlias, mapFeatures, extraRoads } from './street-names.mjs';
 import { combineRoads, streetWidths } from './corridors.mjs';
@@ -817,6 +818,12 @@ function prepare(m) {
     bounds.z1 = 300;
   }
   markFlyoverSides();
+  if (!m.demo) {
+    const major=[];
+    for(const list of segs.values()) for(const s of list) if(isMajorRoad(s.cls)) major.push(s);
+    clearApproaches(major);
+    alignMedians(major, nearby);
+  }
   var br = mulberry(9);
   m.buildings.forEach(function (b) {
     const adjusted = roadSetback(b[1]);
@@ -1111,7 +1118,8 @@ function pillarRuns(s) {
 }
 function roadRuns(s) {
   // Bundled map way 247 links the Shaheed approach to Ratu Road by SBI.
-  if (s.way === 247 || s.serviceSide) return [];
+  if (s.way === 247 || s.serviceSide || s.noMedian) return [];
+  s=s.median || s;
   if (!medianCache.has(s)) medianCache.set(s, medianRuns(s, squares, nearby, distanceTo));
   return medianCache.get(s);
 }
@@ -1437,7 +1445,12 @@ function buildRoads(i, j, details = true) {
       for (let w of [-3.5,3.5]) for (let a=0;a<d;a+=8)
         strip(a,Math.min(d,a+3),w-.065,w+.065,h+.009,h+.009,white);
     }
-    divider(s,h,point,strip);
+    if (s.median) {
+      const m=s.median, L=Math.hypot(m.x2-m.x1,m.z2-m.z1);
+      x1=m.x1; z1=m.z1; dx=(m.x2-x1)/L; dz=(m.z2-z1)/L;
+      divider(s,h,point,strip);
+      x1=s.x1; z1=s.z1; dx=(x2-x1)/d; dz=(z2-z1)/d;
+    } else divider(s,h,point,strip);
     if (s.circle && !junction) {
       let [x, z, r] = s.circle;
       disk(x, z, r, 0.09, white, 40);
@@ -1844,8 +1857,9 @@ function collideMedian(x,z,rad,out,level) {
       const hit=medianContact(road,pillarRuns(road),x,z,rad+1.55);
       if(hit){[x,z]=hit;out.hit=true;}
     }
-    if (distanceTo(road,x,z) > rad+0.38 || !medianAtLevel(road,x,z,level)) continue;
-    const pushed = medianContact(road,roadRuns(road),x,z,rad);
+    const median=road.median || road;
+    if (distanceTo(median,x,z) > rad+0.38 || !medianAtLevel(road,x,z,level)) continue;
+    const pushed = medianContact(median,roadRuns(road),x,z,rad);
     if (pushed) {
       [x,z] = pushed;
       out.hit = true;
@@ -5213,8 +5227,9 @@ function drawStreet(px, pz) {
     for (const s of segs.get(ck(i,j)) || []) {
       if (s.width < 8 || distanceTo(s,px,pz)>180) continue;
       for (const {a,b,dx,dz} of roadRuns(s)) {
-        g.moveTo(s.x1+a*dx,s.z1+a*dz);
-        g.lineTo(s.x1+b*dx,s.z1+b*dz);
+        const m=s.median || s;
+        g.moveTo(m.x1+a*dx,m.z1+a*dz);
+        g.lineTo(m.x1+b*dx,m.z1+b*dz);
       }
     }
   g.stroke();

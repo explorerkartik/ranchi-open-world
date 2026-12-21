@@ -66,7 +66,9 @@ export function medianRuns(s, squares, nearby, distanceTo) {
   const junctions = bridge ? [] : squares.filter(q => distanceTo(s,q.x,q.z) < q.radius+13);
   const runs = [], n = Math.ceil(length/3);
   for (let i=0; i<n; i++) {
-    const a = length*i/n, b = length*(i+1)/n, t = (a+b)/2;
+    const a=Math.max(length*i/n,s.keepFrom??0), b=Math.min(length*(i+1)/n,s.keepTo??length);
+    if(b<=a) continue;
+    const t=(a+b)/2;
     const x = s.x1+t*dx, z = s.z1+t*dz;
     if (junctions.some(q => Math.hypot(x-q.x,z-q.z) < q.radius+10)) continue;
     if (nearby(x,z).some(r => r !== s && (r.y1 != null) === bridge &&
@@ -76,7 +78,7 @@ export function medianRuns(s, squares, nearby, distanceTo) {
     if (last && last.b === a) last.b = b;
     else runs.push({a,b,dx,dz});
   }
-  return runs;
+  return runs.filter(r=>r.b-r.a>=.2);
 }
 
 export function medianContact(s, runs, x, z, radius) {

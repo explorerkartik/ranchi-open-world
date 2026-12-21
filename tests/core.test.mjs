@@ -296,3 +296,33 @@ test('Kutchery survey keeps local corrections, anonymous lanes and the road exte
   const p=extraRoads[0][2], parent=roads[18994][2];
   assert.ok(parent.some((x,i)=>i%2===0 && x===p.at(-2) && parent[i+1]===p.at(-1)));
 });
+
+test('flyover approaches follow bends and clip both directions at exactly 200 m', async () => {
+  const {clearApproaches}=await import('../public/src/median-layout.mjs');
+  const road=(x1,z1,x2,z2,way)=>({x1,z1,x2,z2,way,width:10,cls:1});
+  const deck={...road(0,0,100,0,1),y1:0,y2:5.8};
+  const a=road(0,0,-120,0,2),b=road(-200,-60,-120,0,3);
+  const side=road(0,0,0,55,4),service={...road(0,8,100,8,5),serviceSide:1};
+  const traces=clearApproaches([deck,a,b,side,service]);
+  assert.equal(traces[0].cleared,200);
+  const runs=s=>medianRuns(s,[],()=>[],()=>0);
+  assert.equal(runs(a).length,0);
+  assert.equal(runs(b)[0].b,20);
+  assert.equal(runs(side)[0].b,55);
+  assert.equal(service.keepFrom,undefined);
+  assert.equal(runs(deck)[0].b,100);
+  assert.equal(medianContact(b,runs(b),-160,-30,1),undefined);
+});
+
+test('named street and numbered opposite carriageway share a single physical median',async()=>{
+  const {alignMedians}=await import('../public/src/median-layout.mjs');
+  const a={x1:0,z1:0,x2:60,z2:0,cls:2,width:9,way:73,streetName:'Kutcheri Road'};
+  const b={...a,x1:60,x2:0,z1:9,z2:9,way:17986,streetName:'MDR011'};
+  const roads=[a,b];
+  alignMedians(roads,()=>roads);
+  assert.equal(b.noMedian,true);
+  assert.equal(a.median.z1,4.5);
+  const runs=medianRuns(a.median,[],()=>[],()=>0);
+  assert.ok(medianContact(a.median,runs,30,4.5,1));
+  for(const z of [0,9])assert.equal(medianContact(a.median,runs,30,z,1),undefined);
+});
