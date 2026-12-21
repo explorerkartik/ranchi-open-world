@@ -368,7 +368,7 @@ async function loadBlocks() {
     Array.from({ length: 17 }, async (_, i) => {
       const file = 'blocks/v15-' + String(i).padStart(2, '0');
       if (window.ranchiAssets) return embeddedFile(file);
-      let r = await fetch(file);
+      let r = await fetch(file, {cache: 'force-cache'});
       if (!r.ok) throw Error('Missing footprint file ' + i);
       return new Uint8Array(await r.arrayBuffer());
     })
@@ -2259,7 +2259,10 @@ async function lightActors() {
   finally { generator.dispose(); tex.dispose(); }
 }
 const firstActor = flat ? Promise.resolve() : lightActors().catch(console.warn).then(() => loadActor(0));
-const allActors = firstActor.then(async () => {
+// Let the selected default model and city data use the connection first.
+let releaseExtraActors;
+const cityReady = new Promise(resolve => { releaseExtraActors = resolve; });
+const allActors = Promise.all([firstActor, cityReady]).then(async () => {
   if (flat) return;
   if (!compact) return Promise.all([1, 2, 3].map(loadActor));
   for (let i = 1; i < 4; i++) {
@@ -2374,9 +2377,9 @@ function buildGarden(i,j,buildings) {
       const u = x+nx*offset, v = z+nz*offset;
       if (![0,-.5,.5].every(t => free(u+t*dx,v+t*dz) &&
           (!offset || inPoly(poly,u+t*dx,v+t*dz)))) continue;
-      add(0,u,.56,v,len,1.12,.21,angle);
-      add(1,u,1.17,v,len,.1,.29,angle);
-      add(1,u-dx/2,.66,v-dz/2,.34,1.32,.34,angle);
+      add(0,u,1,v,len,2,.26,angle);
+      add(1,u,2.065,v,len,.13,.34,angle);
+      add(1,u-dx/2,1.12,v-dz/2,.4,2.24,.4,angle);
       if (k%4 === 0) {
         const a = u+nx*2.2, b = v+nz*2.2;
         if (inPoly(poly,a,b) && free(a,b)) {
@@ -2419,10 +2422,10 @@ function buildGarden(i,j,buildings) {
         }
         if (start<0) continue;
         const mid=(start+t)/(2*n), width=L*(t-start)/n;
-        add(0,x+dx*mid,.56,z+dz*mid,width,1.12,.21,angle);
-        add(1,x+dx*mid,1.17,z+dz*mid,width,.10,.29,angle);
+        add(0,x+dx*mid,1,z+dz*mid,width,2,.26,angle);
+        add(1,x+dx*mid,2.065,z+dz*mid,width,.13,.34,angle);
         for (let p=start;p<t;p+=2)
-          add(1,x+dx*p/n,.66,z+dz*p/n,.34,1.32,.34,angle);
+          add(1,x+dx*p/n,1.12,z+dz*p/n,.4,2.24,.4,angle);
         start=-1;
       }
     }
@@ -3411,6 +3414,7 @@ function roadsideClear({ px, pz, side, dx, dz }, reach = 5.1, margin = 0.65) {
   return clearCantilever(px, pz, directionX, directionZ, reach, footprints, margin);
 }
 
+let streamBoards = () => {};
 function roadGuides(m) {
   if (m.demo) return;
   const points = new Map(),
@@ -3678,59 +3682,74 @@ function roadGuides(m) {
     if(w===61&&b.z<-3000)return rows(b,t*b.dz>0?[['L','←','Lalpur'],['P','↑'],['A','→']]:[['N','↑'],['C','←'],['L','→']]);
     return null;
   }
-  // Limit sign density independently of the number of vertices along a road.
-  edges.sort((s, t) => t.width - s.width);
-  for (let s of edges) {
-    let x = (s.x1 + s.x2) / 2,
-      z = (s.z1 + s.z2) / 2,
-      len = Math.hypot(s.x2 - s.x1, s.z2 - s.z1);
-    if (len < 6) continue;
-    let i = Math.floor(x / 100),
-      j = Math.floor(z / 100),
-      busy = false;
-    for (let u = i - 1; u <= i + 1; u++)
-      for (let v = j - 1; v <= j + 1; v++)
-        if ((boardBins.get(ck(u, v)) || []).some((b) => Math.hypot(x - b.x, z - b.z) < (s.width >= 10 ? 78 : 100)))
-          busy = true;
-    if (busy) continue;
-    let dx = (s.x2 - s.x1) / len,
-      dz = (s.z2 - s.z1) / len;
-    if (s.round || s.y1 != null) continue;
-    // Preserve freestanding route boards. Move only candidates that touch a wall.
-    const step = Math.min(7, Math.max(0, len / 2 - 1));
-    const placement = findRoadsidePosition({ x, z, dx, dz, width: s.width, shifts: [0, step, -step] },
-      (p) => roadsideClear(p));
-    if (!placement) continue; // crowded stretches are served by the next safe roadside board
-    const board = { ...placement, s, len };
-    board.forward = corridor(board, 1);
-    board.reverse = corridor(board, -1);
-    storeBoard(board);
-  }
-  // Keep route signs. Add separate, outward-facing advertising frames in
-  // open verges only, checking both ends and the full span against facades.
-  for (const s of edges) {
-    if (s.round || s.y1 != null || s.cls === 4) continue;
-    const len = Math.hypot(s.x2-s.x1,s.z2-s.z1);
-    if (len < 12) continue;
-    const x = (s.x1+s.x2)/2, z = (s.z1+s.z2)/2;
-    const i = Math.floor(x/100), j = Math.floor(z/100);
-    let busy = false;
-    for (let u=i-1; u<=i+1; u++) for (let v=j-1; v<=j+1; v++)
-      if (boardBins.get(ck(u,v))?.some(b => Math.hypot(x-b.x,z-b.z) < (b.ad ? 54 : 24))) busy = true;
-    if (busy || squares.some(q => Math.hypot(x-q.x,z-q.z) < q.radius+20)) continue;
-    const dx = (s.x2-s.x1)/len, dz = (s.z2-s.z1)/len;
-    const p = findRoadsidePosition({x,z,dx,dz,width:s.width,offsets:[2.4,1.7],shifts:[0,0.28*len,-0.28*len]}, candidate => {
-      for (let k=0; k<=8; k++) {
-        const X = candidate.px+candidate.side*dz*k, Z = candidate.pz-candidate.side*dx*k;
-        if (paved(X,Z) || inWater(X,Z)) return false;
-      }
-      return roadsideClear({...candidate,side:-candidate.side},7.6,1.1);
-    });
-    if (!p) continue;
-    const key = ck(i,j);
-    if (!boardBins.has(key)) boardBins.set(key,[]);
-    boardBins.get(key).push({...p,side:-p.side,s,len,ad:true});
-  }
+  // Fixed route boards stay global. Populate ordinary signs once per nearby cell.
+  const ready = new Set();
+  streamBoards = (x,z) => {
+    const i=Math.floor(x/CH), j=Math.floor(z/CH);
+    const local=[];
+    for (let r=0;r<=1;r++) for(let u=i-r;u<=i+r;u++) for(let v=j-r;v<=j+r;v++) {
+      const key=ck(u,v);
+      if (ready.has(key)) continue;
+      ready.add(key);
+      for (const s of segs.get(key)||[]) if(s.A && s.B) local.push(s);
+    }
+    if (!local.length) return;
+    walkTiles.clear();
+    // Limit sign density independently of the number of vertices along a road.
+    local.sort((s, t) => t.width - s.width);
+    for (let s of local) {
+      let x = (s.x1 + s.x2) / 2,
+        z = (s.z1 + s.z2) / 2,
+        len = Math.hypot(s.x2 - s.x1, s.z2 - s.z1);
+      if (len < 6) continue;
+      let i = Math.floor(x / 100),
+        j = Math.floor(z / 100),
+        busy = false;
+      for (let u = i - 1; u <= i + 1; u++)
+        for (let v = j - 1; v <= j + 1; v++)
+          if ((boardBins.get(ck(u, v)) || []).some((b) => Math.hypot(x - b.x, z - b.z) < (s.width >= 10 ? 78 : 100)))
+            busy = true;
+      if (busy) continue;
+      let dx = (s.x2 - s.x1) / len,
+        dz = (s.z2 - s.z1) / len;
+      if (s.round || s.y1 != null) continue;
+      // Preserve freestanding route boards. Move only candidates that touch a wall.
+      const step = Math.min(7, Math.max(0, len / 2 - 1));
+      const placement = findRoadsidePosition({ x, z, dx, dz, width: s.width, shifts: [0, step, -step] },
+        (p) => roadsideClear(p));
+      if (!placement) continue; // crowded stretches are served by the next safe roadside board
+      const board = { ...placement, s, len };
+      board.forward = corridor(board, 1);
+      board.reverse = corridor(board, -1);
+      storeBoard(board);
+    }
+    // Keep route signs. Add separate, outward-facing advertising frames in
+    // open verges only, checking both ends and the full span against facades.
+    for (const s of local) {
+      if (s.round || s.y1 != null || s.cls === 4) continue;
+      const len = Math.hypot(s.x2-s.x1,s.z2-s.z1);
+      if (len < 12) continue;
+      const x = (s.x1+s.x2)/2, z = (s.z1+s.z2)/2;
+      const i = Math.floor(x/100), j = Math.floor(z/100);
+      let busy = false;
+      for (let u=i-1; u<=i+1; u++) for (let v=j-1; v<=j+1; v++)
+        if (boardBins.get(ck(u,v))?.some(b => Math.hypot(x-b.x,z-b.z) < (b.ad ? 54 : 24))) busy = true;
+      if (busy || squares.some(q => Math.hypot(x-q.x,z-q.z) < q.radius+20)) continue;
+      const dx = (s.x2-s.x1)/len, dz = (s.z2-s.z1)/len;
+      const p = findRoadsidePosition({x,z,dx,dz,width:s.width,offsets:[2.4,1.7],shifts:[0,0.28*len,-0.28*len]}, candidate => {
+        for (let k=0; k<=8; k++) {
+          const X = candidate.px+candidate.side*dz*k, Z = candidate.pz-candidate.side*dx*k;
+          if (paved(X,Z) || inWater(X,Z)) return false;
+        }
+        return roadsideClear({...candidate,side:-candidate.side},7.6,1.1);
+      });
+      if (!p) continue;
+      const key = ck(i,j);
+      if (!boardBins.has(key)) boardBins.set(key,[]);
+      boardBins.get(key).push({...p,side:-p.side,s,len,ad:true});
+    }
+  };
+  if (!flat) streamBoards(1595.2,-3861);
 
 }
 function inFront(p, x, z, fx, fz, threshold = 0.12) {
@@ -4108,6 +4127,7 @@ function traffic(x, z, now) {
 
 function showBoards(x, z) {
   if (flat || !squares.length) return;
+  streamBoards(x,z);
   let all = [],
     i = Math.floor(x / 100),
     j = Math.floor(z / 100);
@@ -6554,6 +6574,7 @@ Promise.all([
       $('demo').hidden = false;
       $('demo').textContent = 'Building download unavailable · simplified neighbourhoods';
     }
+    releaseExtraActors();
     $('play').disabled = false;
     $('play').textContent = flat ? 'Start in 2D   →' : 'Enter Ranchi   →';
     $('loader').textContent = m.demo
@@ -6610,6 +6631,7 @@ Promise.all([
   .catch((error) => {
     console.error('City startup failed', error);
     $('loader').textContent = 'City data unavailable. Reload to try again.';
+    releaseExtraActors();
     $('play').disabled = false;
     $('play').textContent = 'Reload game';
     $('play').removeEventListener('click', begin);
