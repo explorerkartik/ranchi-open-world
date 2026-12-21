@@ -1,4 +1,4 @@
-# Ranchi Open World · City Drive 18
+# Ranchi Open World · Ranchi Crime City
 
 Street traffic and pedestrian update for Kartik's Ranchi game. Based on the public City Drive 16 snapshot at commit `52b23a9`. The included source runs a local server with multiplayer. The separate HTML build runs in single-player mode.
 
@@ -6,7 +6,11 @@ Use **P** to visit DESHPRAN GALI or Bihari Lal Collection opposite Reliance Fres
 
 ## जल्दी शुरू करें
 
-**Solo game** के लिए `Ranchi-Open-World.html` डाउनलोड करके Chrome या Edge में खोलें। Garage में गाड़ी, रंग, character और outfit चुनें। **Enter Ranchi** दबाएँ। पहली लिट्टी के लिए orange arrow और दूरी देखें। **C** से गाड़ी बुलाएँ और **F** से बैठें। गाड़ी रोककर **F** से उतरें।
+**New Story** से शुरू करें। Guest खेल सकते हैं या **Create profile** से इसी ब्राउज़र में प्रोफ़ाइल बनाएँ। अगली बार उसी प्रोफ़ाइल में **Log in → Continue** चुनें। नारंगी निशान मौजूदा मिशन की दिशा दिखाता है। **C** से गाड़ी बुलाएँ और **F** से बैठें या उतरें।
+
+**Esc → Game** में कहानी, दुकान, गाड़ी, कचहरी का सेफ़ हाउस, मौसम, Save Game और Save & Exit मिलते हैं। Exit आपको टाइटल स्क्रीन पर वापस लाता है। हर 10 सेकंड, मिशन पूरा होने पर और पेज छोड़ते समय गेम सेव करने की कोशिश करता है।
+
+Local profiles require HTTPS or localhost. Each has one save per browser and site. Use a unique game password. The password gates the local UI, and the saved state is readable in browser storage. Clearing site data deletes local progress. There is no cloud sync or password recovery. Multiplayer shares player appearance and movement. Each player keeps their own missions, weather, police and wallet.
 
 **Multiplayer** के लिए इस source folder में Node.js 18 या नया version और npm चाहिए। पहले से शामिल Ranchi map के लिए कोई अलग download नहीं है।
 
@@ -41,7 +45,7 @@ This writes `Ranchi-Open-World.html` in the project root. Open it directly in a 
 | Enter a mall or refuel | I, G when available | Context button |
 | Controls | ? or F1 | ? |
 
-The orange bearing shows straight-line distance to the nearest remaining litti. Go around buildings. The 2037 overlay is for viewing proposed corridors only. Each player has an independent collection challenge.
+The orange bearing shows straight-line distance to the current objective. Go around buildings. The 2037 overlay is for viewing proposed corridors only. Fast travel is locked during the race and police searches. A flashing red and blue dot marks the patrol. Keep more than 18 metres away to run down the search timer. Staying within 6 metres for three seconds triggers a fine.
 
 ## Traffic and pedestrians
 

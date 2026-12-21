@@ -4162,6 +4162,7 @@ function installSignals(q) {
     attachChowkBoard(a, g);
   }
 }
+let lastApproach=null;
 function traffic(x, z, now) {
   let focus = null,
     dist = Infinity;
@@ -4191,7 +4192,7 @@ function traffic(x, z, now) {
   }
   let hud = $('signalHud');
   hud.hidden = mode !== 'car' || !focus || !!insideMall || car.level>2;
-  if (hud.hidden) return;
+  if (hud.hidden) {lastApproach=null;return;}
   let q = focus,
     dx = x - q.x,
     dz = z - q.z;
@@ -4205,6 +4206,16 @@ function traffic(x, z, now) {
     q.notice = now + 2400;
     q.speed = speed;
   }
+  // Count a continuous inbound crossing, never a spawn, U-turn or map jump.
+  const line=(x-arm.x)*arm.hx+(z-arm.z)*arm.hz;
+  if(lastApproach?.arm===arm && lastApproach.line>0 && line<=0 &&
+     lastApproach.line-line<4 && speed>1 && arm.state===0 && !q.caught){
+    q.caught=true;
+    q.flashUntil=now+260;
+    alertPolice(career);
+    toast('Red light · Police alerted');
+  }
+  lastApproach={arm,line};
   let i = arm.state;
   const signalText = i + '-' + (now < q.notice ? q.speed : '');
   if (hud.dataset.signal === signalText) return;
@@ -4458,7 +4469,7 @@ function setupPlaces() {
 }
 let arrival = null;
 function teleport(x, z, site) {
-  if (!insideMall && (career.race || career.wanted)) return toast('Fast travel locked during a race or pursuit');
+  if (!insideMall && (chapters[career.stage]?.[4]==='race' || career.wanted)) return toast('Fast travel locked during a race or pursuit');
   leaveMall();
   if (ride) return;
   life.reset();
@@ -4789,7 +4800,10 @@ function loadSlot() {
   saved=null;
   try {
     saved=JSON.parse(localStorage.getItem(slot));
-    if (saved && (saved.version!==1 || !saved.state?.owned || !saved.car)) throw Error();
+    if(saved && (saved.version!==1 || !Array.isArray(saved.state?.owned) || !saved.car ||
+      !Number.isInteger(saved.state.stage) || saved.state.stage<0 || saved.state.stage>TOTAL ||
+      !Number.isFinite(saved.state.cash) || !Number.isFinite(saved.player?.x) ||
+      !Number.isFinite(saved.player?.z) || ![...$('garage').options].some(o=>+o.value===saved.model))) throw Error();
     storageError=false;
   } catch {saved=null;storageError=true;}
   $('profileInfo').textContent=storageError?'Save unavailable · Check browser storage':
@@ -5011,13 +5025,13 @@ $('buy').onclick=()=>{
     scene.remove(car.mesh);car.present=false;
     selectVehicle(id,myColor);
     $('garage').value=String(id);
-    resetEngine();car.fuel=100;car.empty=false;
+    if(!owned){resetEngine();car.fuel=100;car.empty=false;}
     callCar();net.hello();
   });
 };
 $('home').onclick=()=>{
   if(!career.home)return purchase(12000,()=>career.home=true);
-  if(ride||career.wanted||career.race)return receipt('Finish the chase or race first.');
+  if(ride||career.wanted||chapters[career.stage]?.[4]==='race')return receipt('Finish the chase or race first.');
   purchase(0,()=>{teleport(spawn.x,spawn.z);resetEngine();car.fuel=100;car.empty=false;});
 };
 $('repair').onclick=()=>car.damage?purchase(500,resetEngine):receipt('Engine healthy');
@@ -5086,6 +5100,7 @@ function begin(snapshot=null) {
   scatterPickups();
   $('start').hidden = true;
   $('win').hidden = true;
+  if(!window.ranchiAssets && !net.ws) net.connect();
   net.hello();
   storeGame();
   if(!snapshot)openCity();
@@ -5819,6 +5834,14 @@ function drawMini(px, pz) {
     let p = toMap(car.x - px, car.z - pz, s);
     mg.fillStyle = '#f7bc41';
     mg.fillRect(p[0] - 4, p[1] - 4, 8, 8);
+  }
+  if(patrol?.visible){
+    const q=toMap(patrol.position.x-px,patrol.position.z-pz,s);
+    const scale=Math.max(1,Math.hypot(...q)/(W/2-9));
+    mg.fillStyle=career.seconds%.4<.2?'#ff334d':'#55adff';
+    mg.beginPath();
+    mg.arc(q[0]/scale,q[1]/scale,6,0,2*PI);
+    mg.fill();
   }
   drawGuidance(mg, px, pz, cockpit ? car.h + PI : yaw, s, pickups, $('target'));
   if (mode === 'car') mg.rotate((cockpit ? car.h + PI : yaw) - car.h - PI);
@@ -6921,7 +6944,7 @@ Promise.all([
       : flat
         ? 'WebGL unavailable · 2D mode'
         : 'Kutchery Chowk · Traffic and pedestrians ready';
-    if (!window.ranchiAssets) net.connect();
+    // Join only after choosing a profile and entering the city.
     window.__rw = {
       get camera() {
         return camera;
