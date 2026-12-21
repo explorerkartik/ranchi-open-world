@@ -1,5 +1,5 @@
 import { ratuShops, deshpran, freshWay, deshpranWay, shaniWay } from './ratu-shops.mjs';
-import { addStreetLabels, streetNames } from './street-names.mjs';
+import { addStreetLabels, streetNames, applySurveyLabels, searchAlias, mapFeatures, extraRoads } from './street-names.mjs';
 import { combineRoads, streetWidths } from './corridors.mjs';
 import { contourFixes, businessIDs, fuelStops, roadNames, buildingUses, buildingContours } from './city-data.mjs';
 import { integrate } from './drive.mjs';
@@ -645,16 +645,7 @@ function prepare(m) {
       let p = r[2];
       for (let a of [p.slice(0, 2), p.slice(-2)]) ends.set(a.join(), 1 + (ends.get(a.join()) || 0));
     }
-  const wayNames = m.demo ? {} : streetNames(roadNames);
-  if(!m.demo) {
-    wayNames[3453]='सुखदेव नगर';
-    wayNames[3455]='शिव मंदिर दुर्गा लेन';
-    wayNames[3458]='Metro Gali';
-    wayNames[3459]='Mount Motor Road';
-    wayNames[14249]='शनि मंदिर लेन';
-    wayNames[freshWay]='Reliance Fresh Road';
-    if (facingShops.length) wayNames[deshpranWay]=deshpran;
-  }
+  const wayNames = m.demo ? {} : streetNames(roadNames, facingShops.length > 0);
   m.roads.forEach(function (r, ri) {
     var cls = r[0],
       ring = r[1],
@@ -5451,7 +5442,7 @@ lookup.oninput = () => {
   let matches = places
     .map((p) => [p.name, p.x, p.z])
     .concat(localNames, districts)
-    .filter((a) => normalize(a[0]).includes(normalize(query)));
+    .filter((a) => normalize(a[0]).includes(normalize(query)) || normalize(searchAlias(a[0])).includes(normalize(query)));
   matches = Array.from(new Map(matches.reverse().map((a) => [a[3]!=null ? a[0] : a.slice(0, 3).join('|'), a])).values());
   matches.sort((a, b) => a[0].length - b[0].length);
   for (let item of matches) {
@@ -5554,6 +5545,18 @@ function drawBigBase() {
           }
         bg.stroke();
       }
+    if (!MAP.demo) {
+      bg.save();
+      bg.setLineDash([5,5]);
+      bg.lineWidth=3;
+      for (const [,kind,p] of mapFeatures) {
+        bg.strokeStyle=kind==='busway' ? '#28668a' : '#81695a';
+        bg.beginPath();
+        for (let i=0;i<p.length;i+=2) bg.lineTo((p[i]-bmOx)*bmScale,(p[i+1]-bmOz)*bmScale);
+        bg.stroke();
+      }
+      bg.restore();
+    }
     return;
   }
   for (var pass = 0; pass < 4; pass++) {
@@ -6399,12 +6402,15 @@ Promise.all([
           m.junctions.push([name, x, z]);
     }
     applyPlan(m);
-    if (!m.demo) m.roads = combineRoads(m.roads, roadNames);
+    if (!m.demo) m.roads = combineRoads(m.roads, roadNames).concat(extraRoads);
     facingShops=m.demo?[]:ratuShops(m.roads);
     prepare(m);
     ratuWayfinding(m);
     loadSurvey(m);
-    if (!m.demo) addStreetLabels(localNames, segs);
+    if (!m.demo) {
+      applySurveyLabels(localNames);
+      addStreetLabels(localNames, segs);
+    }
     if (!blocks.size) addFillBuildings(m);
     reserveSites(m);
     districtDetails(m);

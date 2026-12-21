@@ -270,3 +270,29 @@ test('DESHPRAN GALI faces Reliance Fresh Road across Ratu Road, separate from Sh
   assert.notEqual(deshpranWay,shaniWay);
   assert.deepEqual(ratuShops([]),[]);
 });
+
+test('Kutchery survey keeps local corrections, anonymous lanes and the road extension', async () => {
+  const {surveyNames,routeRefs,extraRoads,mapFeatures}=await import('../public/src/street-survey.mjs');
+  const {streetNames,applySurveyLabels,searchAlias}=await import('../public/src/street-names.mjs');
+  const names=streetNames(roadNames);
+  assert.equal(Object.keys(surveyNames).length,521);
+  assert.equal(Object.keys(routeRefs).length,159);
+  assert.equal(names[63],'Radium Road');
+  assert.equal(names[284],'Kanke Road');
+  assert.equal(names[78],'Lalpur Road');
+  assert.equal(names[3459],'Mount Motor Road');
+  assert.equal(names[3457],'DESHPRAN GALI');
+  assert.equal(names[2],'MDR013');
+  assert.equal(names[68],undefined);
+  const labels=[['Sangam Kothi Gali'],['Booty more']];
+  applySurveyLabels(labels);
+  assert.equal(labels[0][0],'Road Number 1');
+  assert.equal(labels[1][0],'बूटी मोड़');
+  assert.equal(searchAlias(labels[1][0]),'Booty more');
+  assert.equal(labels.length,2+mapFeatures.length);
+  assert.equal(extraRoads.length,1);
+  const roads=readdirSync('map-data').filter(f=>f.startsWith('roads-')).sort()
+    .flatMap(f=>JSON.parse(readFileSync('map-data/'+f,'utf8')));
+  const p=extraRoads[0][2], parent=roads[18994][2];
+  assert.ok(parent.some((x,i)=>i%2===0 && x===p.at(-2) && parent[i+1]===p.at(-1)));
+});

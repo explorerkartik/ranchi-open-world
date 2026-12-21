@@ -36,6 +36,15 @@ const assert = require('node:assert/strict');
     await p.goto(process.env.GAME_URL || 'http://127.0.0.1:3000',{timeout:90000});
     await p.waitForFunction(()=>window.__rw,null,{timeout:180000,polling:250});
     console.log('Boot time ms',Date.now()-start);
+    const matches=await p.evaluate(()=>{
+      const lookup=document.getElementById('lookup');
+      return ['Sangam Kothi Gali','Booty more','Gonda bazar road','MDR013',''].map(query=>{
+        lookup.value=query;
+        lookup.dispatchEvent(new Event('input'));
+        return document.querySelector('#results button')?.textContent || '';
+      });
+    });
+    assert.deepEqual(matches,['Road Number 1','बूटी मोड़','Gonda bazar road','MDR013','']);
     const summary=await p.evaluate(()=>({
       roads:__rw.map().roads.length, chowks:__rw.squares.length, empty:__rw.squares.filter(q=>!q.arms.length).map(q=>q.name),
       arms:__rw.squares.reduce((s,q)=>s+q.arms.length,0),
