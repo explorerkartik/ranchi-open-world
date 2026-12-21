@@ -18,16 +18,24 @@ function measure(p) {
   return {length,lengths,at};
 }
 
-export function combineRoads(roads,names) {
+export function combineRoads(roads,names,locked) {
   // Resolve main routes first so new local-street and bridge joins never
   // move an existing Ring Road vertex.
-  return pairWays(pairWays(roads,names,false),names,true);
+  return pairWays(pairWays(roads,names,false,locked),names,true,locked);
 }
 
-function pairWays(roads,names,localPass) {
+function pairWays(roads,names,localPass,locked) {
   const bins=new Map(), moved=new Map(), paired=new Set(), centers=new Map();
   const key=(x,z)=>Math.floor(x/20)+','+Math.floor(z/20);
-  const eligible=r=>r[2].length>=4 && (localPass
+  const protectedWays=new Set();
+  if (locked) for (const road of roads) {
+    const p=road[2];
+    for(let i=0;i<p.length;i+=2) if(locked.has(p[i]+","+p[i+1])) {
+      protectedWays.add(road);
+      break;
+    }
+  }
+  const eligible=r=>!protectedWays.has(r) && r[2].length>=4 && (localPass
     ? !r[1] && (r[0]===4 || r[3])
     : !r[3] && r[0]<=3);
   roads.forEach((r,i)=>{

@@ -102,3 +102,13 @@ test('Vehicle contact blocks forward motion and permits backing away or passing 
   player.level = 5;
   assert.equal(hitsTraffic(player, 0, 0.6, [c]), false);
 });
+
+test('One-way approaches respect both OSM directions, including clipped lanes', () => {
+  for (const oneway of [-1,1]) {
+    const s={...road(-60,0,60,0),oneway};
+    const {lanes}=buildLanes([s],[{x:0,z:0,radius:15}]);
+    assert.equal(lanes.length,2);
+    assert.ok(lanes.every(lane=>lane.dx===oneway));
+    assert.equal(buildLanes([s],[]).lanes.length,1);
+  }
+});

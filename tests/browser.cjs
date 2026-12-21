@@ -149,11 +149,12 @@ async function drive(p) {
         if (!arm.destination) throw Error('Blank exit at '+q.name);
         if (/^(North|South|East|West)(-east|-west)?$/.test(arm.destination)) compass++;
       }
+      if (squares.length !== 42 || !squares.some(q => q.name === 'Plaza Chowk Road')) throw Error('Missing junction');
       const lalpur = squares.find(q => q.name === 'Lalpur Chowk');
       return [approaches,forward,compass,junctionExits(lalpur,1,0),junctionExits(lalpur,-1,0)];
     });
     assert.ok(nav[0] >= 150 && nav[1] > 0);
-    assert.ok(nav[3].includes('← Plaza Chowk Road'));
+    assert.ok(nav[3].includes('← East Jail Road Chowk'));
     assert.ok(nav[3].includes('↑ Kokar') && !nav[4].includes('↑ Kokar'));
     console.log('Approaches, forward routes, compass labels and Lalpur exits', nav);
     const street = await a.evaluate(() => {

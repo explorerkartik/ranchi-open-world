@@ -27,8 +27,8 @@ export function buildLanes(roads, squares) {
     exits.get(from).push(lane);
   }
   function pair(a, b, from, to, road) {
-    add(a, b, from, to, road);
-    add(b, a, to, from, road);
+    if (road.oneway !== -1) add(a, b, from, to, road);
+    if (road.oneway !== 1) add(b, a, to, from, road);
   }
   for (const road of roads) {
     if (road.round || road.width < 5) continue;

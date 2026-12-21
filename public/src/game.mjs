@@ -1,7 +1,9 @@
 import { clearApproaches, alignMedians } from './median-layout.mjs';
 import { ratuShops, deshpran, freshWay, deshpranWay, shaniWay } from './ratu-shops.mjs';
 import { addStreetLabels, streetNames, applySurveyLabels, searchAlias, mapFeatures, extraRoads } from './street-names.mjs';
-import { combineRoads, streetWidths } from './corridors.mjs';
+import { chowkRoads, chowkSeeds, addChowks } from './chowks.mjs';
+import { directions, edgeRoads } from './chowk-directions.mjs';
+import { streetWidths } from './corridors.mjs';
 import { contourFixes, businessIDs, fuelStops, roadNames, buildingUses, buildingContours } from './city-data.mjs';
 import { integrate } from './drive.mjs';
 import { CARCOL, createGarage } from './vehicles.mjs';
@@ -637,22 +639,8 @@ function prepare(m) {
   const nearChowk = (x,z,range) => !m.demo && surveyed.some(([,a,b]) =>
     Math.abs(x-a)<=range && (x-a)**2+(z-b)**2<=range*range);
   if (!m.demo) {
-    // Keep the two mapped paths of narrower streets when averaging would
-    // shift their junctions. Empty slots preserve all street and bridge IDs.
-    const original = m.roads;
-    const protectedWays = new Set();
-    const input = original.map((road,i) => {
-      if (road[0]!==3 || road[3] || road[1]) return road;
-      const path=road[2];
-      for (let k=0;k<path.length;k+=2) if (nearChowk(path[k],path[k+1],250)) {
-        protectedWays.add(i);
-        return [road[0],road[1],[]];
-      }
-      return road;
-    });
-    m.roads=combineRoads(input,roadNames);
-    for (const i of protectedWays) m.roads[i]=original[i];
-    m.roads.push(...extraRoads);
+    m.roads=chowkRoads(m.roads,roadNames,surveyed);
+    m.roads.push(...extraRoads, ...edgeRoads);
     facingShops=ratuShops(m.roads);
   } else facingShops=[];
   // Continuous slopes on consecutive mapped bridge spans.
@@ -715,6 +703,7 @@ function prepare(m) {
         }
         if (len < 0.01) continue;
         let segment = {
+          oneway: m.demo ? 0 : directions[ri] || 0,
           templeLane: !m.demo && ri===991, way: ri, streetName: wayNames[ri],
           x1: sx,
           z1: sz,
@@ -1064,7 +1053,7 @@ function inWater(x, z) {
   }
   return false;
 }
-function nearestRoad(x, z, range) {
+function nearestRoad(x, z, range, groundOnly=false) {
   var ci = Math.floor(x / CH),
     cj = Math.floor(z / CH),
     rc = Math.ceil(range / CH),
@@ -1075,8 +1064,9 @@ function nearestRoad(x, z, range) {
       var l = segs.get(ck(i, j));
       if (!l) continue;
       for (var k = 0; k < l.length; k++) {
-        var s = l[k],
-          dx = s.x2 - s.x1,
+        var s = l[k];
+        if (groundOnly && s.y1 != null && Math.max(s.y1,s.y2) > 0.6) continue;
+        var dx = s.x2 - s.x1,
           dz = s.z2 - s.z1,
           L = dx * dx + dz * dz || 1,
           t = clamp(((x - s.x1) * dx + (z - s.z1) * dz) / L, 0, 1),
@@ -1135,7 +1125,7 @@ function pillarRuns(s) {
 }
 function roadRuns(s) {
   // Bundled map way 247 links the Shaheed approach to Ratu Road by SBI.
-  if (s.way === 247 || s.serviceSide || s.noMedian) return [];
+  if ((s.oneway && !s.median) || s.way === 247 || s.serviceSide || s.noMedian) return [];
   s=s.median || s;
   if (!medianCache.has(s)) medianCache.set(s, medianRuns(s, squares, nearby, distanceTo));
   return medianCache.get(s);
@@ -3406,7 +3396,7 @@ function buildSite(s, memorial = false) {
 }
 
 // Game junction anchors are approximate. Snap them to mapped road junctions.
-const chowkSeeds = [];
+
 const squares = [],
   boardBins = new Map(),
   boardPool = [];
@@ -3437,23 +3427,29 @@ function roadGuides(m) {
   if (m.demo) return;
   const points = new Map(),
     edges = [];
-  function node(x, z) {
-    let key = Math.round(x * 10) + ',' + Math.round(z * 10);
-    if (!points.has(key)) points.set(key, { x, z, adj: new Map(), routes: [], width: 0 });
+  function node(x, z, y=0) {
+    let key = Math.round(x * 10) + ',' + Math.round(z * 10) + ',' + Math.round(y * 10);
+    if (!points.has(key)) points.set(key, { x, z, y, adj: new Map(), routes: [], width: 0 });
     return points.get(key);
   }
-  function link(a, b) {
+  function link(a, b, direction=0) {
     if (a === b) return;
     let d = Math.hypot(a.x - b.x, a.z - b.z);
     a.adj.set(b, d);
     b.adj.set(a, d);
+    // Destination searches traverse incoming edges, exit labels traverse outgoing ones.
+    if (direction) {
+      const [from,to]=direction>0 ? [a,b] : [b,a];
+      (from.noEntry ??= new Set()).add(to);
+      (to.noExit ??= new Set()).add(from);
+    }
   }
   for (let list of segs.values())
     for (let s of list) {
-      let a = node(s.x1, s.z1),
-        b = node(s.x2, s.z2);
+      let a = node(s.x1, s.z1, s.y1),
+        b = node(s.x2, s.z2, s.y2);
       if (a === b) continue;
-      link(a, b);
+      link(a, b, s.oneway);
       a.width = Math.max(a.width, s.width);
       b.width = Math.max(b.width, s.width);
       s.A = a;
@@ -3464,13 +3460,15 @@ function roadGuides(m) {
       }
       edges.push(s);
     }
+  const seeds=chowkSeeds(m);
   // Join detached ends to the centre line of the adjoining paved section.
   for (let a of points.values()) {
-    if (a.adj.size > 1) continue;
+    if (a.adj.size > 1 || a.y>0.1 ||
+        seeds.some(p=>Math.hypot(a.x-p.x,a.z-p.z)<=250)) continue;
     let best = null,
       bd = Infinity;
     for (let s of nearby(a.x, a.z)) {
-      if (!s.A || s.A === a || s.B === a || a.adj.has(s.A) || a.adj.has(s.B)) continue;
+      if (s.y1!=null || !s.A || s.A === a || s.B === a || a.adj.has(s.A) || a.adj.has(s.B)) continue;
       let d = distanceTo(s, a.x, a.z);
       if (d < bd && d <= (s.width + a.width) / 2 + 0.35) {
         best = s;
@@ -3489,12 +3487,6 @@ function roadGuides(m) {
     if (!cells.has(key)) cells.set(key, []);
     cells.get(key).push(n);
   }
-  let seeds = [];
-  for (let [name, x, z] of [...(m.junctions || []), ['Shaheed Chowk', 1401, -2964]].sort(
-    (a, b) => Number(/Albert Ekka/.test(b[0])) - Number(/Albert Ekka/.test(a[0]))
-  )) {
-    if (!seeds.some((p) => Math.hypot(p.x - x, p.z - z) < 80)) seeds.push({ name, x, z, kind: 'chowk' });
-  }
   for (let [id, p] of seeds.entries()) {
     let nodes = [];
     for (let i = -1; i <= 1; i++)
@@ -3512,6 +3504,7 @@ function roadGuides(m) {
     if (!m.demo && !/Kutchery Chowk/i.test(p.name)) {
       let best=Infinity;
       for (const n of nodes) {
+        if (n.y>0.1) continue;
         const d=Math.hypot(p.x-n.x,p.z-n.z);
         const score=d+(n.adj.size<3?12:0)+(n.width<9?4:0);
         if (score<best) { best=score; anchor=n; }
@@ -3568,7 +3561,7 @@ function roadGuides(m) {
       let dx = n.x - p.x,
         dz = n.z - p.z,
         d = Math.hypot(dx, dz);
-      if (d > 42) continue;
+      if (n.y>0.1 || d > 42) continue;
       let dest = ring[(N + Math.round((Math.atan2(dz, dx) * N) / (2 * PI))) % N];
       if (d <= p.radius + 6 + n.width / 2) {
         link(n, dest);
@@ -3644,7 +3637,7 @@ function roadGuides(m) {
     let { n, p, d, via } = pop();
     if (n.routes.length >= 5 || n.routes.some((r) => r.p === p)) continue;
     n.routes.push({ p, d, via });
-    for (let [b, len] of n.adj) if (b !== via && b.routes.length < 5) put({ n: b, p, d: d + len, via: n });
+    for (let [b, len] of n.adj) if (!n.noEntry?.has(b) && b !== via && b.routes.length < 5) put({ n: b, p, d: d + len, via: n });
   }
   // Distances to district markers use the same connected streets as the HUD.
   const markers = {T:['Pahari Mandir',201.7,-3605.5],D:['Radium Road',1560,-3885],H:['Harmu Road',-675,-1562],R:['Ratu Road',-710,-4150],
@@ -3655,7 +3648,7 @@ function roadGuides(m) {
     let start, best=Infinity;
     for(const n of points.values()){
       const d=(n.x-x)**2+(n.z-z)**2;
-      if(n.width>=8 && d<best){best=d;start=n}
+      if(n.y<.1 && n.width>=8 && d<best){best=d;start=n}
     }
     if(!start)continue;
     put({n:start,d:0});
@@ -3663,7 +3656,7 @@ function roadGuides(m) {
       const {n,d}=pop();
       if(d>3850||n.guide?.[id]!=null) continue;
       (n.guide??={})[id]=d;
-      for(const [b,l] of n.adj) if(b.guide?.[id]==null)put({n:b,d:d+l});
+      for(const [b,l] of n.adj) if(!n.noEntry?.has(b) && b.guide?.[id]==null)put({n:b,d:d+l});
     }
   }
   function rows(b,spec){
@@ -3809,6 +3802,7 @@ function nextSquare(x, z, fx, fz, segment) {
       v = s.z2 - s.z1,
       l = Math.hypot(u, v),
       dot = (fx * u + fz * v) / l;
+    if (s.oneway * dot < 0) continue;
     let score = distanceTo(s, x, z) + 3 * (1 - Math.abs(dot));
     if (score >= cost || score > 16) continue;
     cost = score;
@@ -3840,7 +3834,7 @@ function exitStreet(x, z, dx, dz) {
       const u = s.x2-s.x1, v = s.z2-s.z1, len = Math.hypot(u,v);
       if (!len) continue;
       const dot = (dx*u + dz*v)/len, end = dot > 0 ? s.B : s.A;
-      if (end === node || Math.abs(dot) < .82 || (end.x-x)*dx+(end.z-z)*dz <= 0) continue;
+      if (s.oneway * dot < 0 || end === node || Math.abs(dot) < .82 || (end.x-x)*dx+(end.z-z)*dz <= 0) continue;
       const rank = Math.abs(dot) - .08 * gap;
       if (rank > score) {
         score = rank;
@@ -3866,7 +3860,7 @@ function exitStreet(x, z, dx, dz) {
       continue;
     }
     for (const [b,len] of n.adj) {
-      if (visited.has(b) || !inFront(b,origin.x,origin.z,origin.dx,origin.dz,.45)) continue;
+      if (n.noExit?.has(b) || visited.has(b) || !inFront(b,origin.x,origin.z,origin.dx,origin.dz,.45)) continue;
       visited.add(b);
       queue.push({n:b,d:d+len});
     }
@@ -3923,7 +3917,7 @@ function installSignals(q) {
   // Project each approach onto a circle around the junction. Collapse parallel lanes.
   for (let i = 0; i < 72; i++) {
     let a = (i * PI) / 36,
-      r = nearestRoad(q.x + Math.sin(a) * 27, q.z + Math.cos(a) * 27, 2);
+      r = nearestRoad(q.x + Math.sin(a) * 27, q.z + Math.cos(a) * 27, 2, true);
     if (!r) continue;
     let dx = r.x - q.x,
       dz = r.z - q.z,
@@ -3943,7 +3937,7 @@ function installSignals(q) {
   if (!arms.length) {
     // A small/irregular chowk may have no mapped approach at the sample circle.
     // Search farther along the local road, still using the same clearance rules.
-    let r = nearestRoad(q.x, q.z, 90);
+    let r = nearestRoad(q.x, q.z, 90, true);
     if (r) for (let k of [-1, 1]) {
       let dx = k * r.hx, dz = k * r.hz;
       const placement = findRoadsidePosition({ x: r.x, z: r.z, dx, dz, width: r.width,
@@ -6543,6 +6537,7 @@ Promise.all([
     if (!m.demo) {
       applyHeights(m);
       for (const p of [...m.labels, ...m.junctions]) {
+        if (/^east jail road chowk$/i.test(p[0])) p[0] = 'East Jail Road Chowk';
         if (/^karmtoli chock$/i.test(p[0])) p[0] = 'Karamtoli Chowk';
         if (/^milan chowk$/i.test(p[0]) && Math.hypot(p[1]-2232,p[2]+3610)<20) p[0]='Plaza Chowk Road';
         if (/^Nirmal( Mahto)? Chowk$/i.test(p[0])) p[0] = 'Jail More Chowk';
@@ -6558,7 +6553,7 @@ Promise.all([
         if (/^circular road$/i.test(p[0]) && p[1] < 2500) p[0] = 'Lalpur Road';
       }
       const plaza = ['Plaza Chowk', 2226.9, -2999.7];
-      m.junctions.push(plaza);
+      addChowks(m);
       m.labels.push([...plaza, null], ['Plaza Chowk Road',2202,-3297,1.26], ['Radium Road',1534,-4050,-1.5],
         ['Lalpur Road',2570,-3440,0.6], ['Harmu Road',543,-3683,-1],
         ['Ratu Road',475,-3886,0.18], ['Kanke Road',638,-4300,-1.4]);
@@ -6567,12 +6562,6 @@ Promise.all([
       // The OSM snapshot includes mapped service lanes passing through 23 footprints.
       for (let [i, p] of Object.entries(buildingContours)) if (m.buildings[i]) m.buildings[i][1] = p;
       m.buildings = m.buildings.filter((b) => b[1].length >= 6);
-      for (let [name, x, z, angle] of m.labels)
-        if (
-          angle != null &&
-          /^(Birsa|Vivekanand|Sujata|Anandpuri|Ganesh Narayan Sabu|Baghan|Jagarnath Pur) Chowk$/i.test(name)
-        )
-          m.junctions.push([name, x, z]);
     }
     applyPlan(m);
     prepare(m);
