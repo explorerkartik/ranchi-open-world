@@ -630,15 +630,31 @@ function prepare(m) {
   MAP = m;
   segs.clear();
   bmap.clear();
-  // Six detached approaches surround the missing Albert Ekka junction.
-  let chowk = (m.places || []).find((p) => /Albert Ekka/i.test(p.name));
-  if (!m.demo && chowk && !m.hasJunction) {
-    let { x, z } = chowk,
-      loop = [];
-    for (let k = 0; k <= 40; k++) loop.push(x + 15 * Math.cos((k * PI) / 20), z + 15 * Math.sin((k * PI) / 20));
-    m.roads.push([2, 0, loop]);
-    m.hasJunction = true;
-  }
+  // Use the source loops (including Albert Ekka) exactly once.
+  const surveyed = [...(m.junctions || []), ['Shaheed Chowk',1401,-2964],
+    ...(m.places || []).filter(p=>p.kind==='chowk').map(p=>[p.name,p.x,p.z]),
+    ...(m.labels || []).filter(p=>/^(piska more|booty more|firayalal chowk junction)$/i.test(p[0]))];
+  const nearChowk = (x,z,range) => !m.demo && surveyed.some(([,a,b]) =>
+    Math.abs(x-a)<=range && (x-a)**2+(z-b)**2<=range*range);
+  if (!m.demo) {
+    // Keep the two mapped paths of narrower streets when averaging would
+    // shift their junctions. Empty slots preserve all street and bridge IDs.
+    const original = m.roads;
+    const protectedWays = new Set();
+    const input = original.map((road,i) => {
+      if (road[0]!==3 || road[3] || road[1]) return road;
+      const path=road[2];
+      for (let k=0;k<path.length;k+=2) if (nearChowk(path[k],path[k+1],250)) {
+        protectedWays.add(i);
+        return [road[0],road[1],[]];
+      }
+      return road;
+    });
+    m.roads=combineRoads(input,roadNames);
+    for (const i of protectedWays) m.roads[i]=original[i];
+    m.roads.push(...extraRoads);
+    facingShops=ratuShops(m.roads);
+  } else facingShops=[];
   // Continuous slopes on consecutive mapped bridge spans.
   const ends = new Map();
   for (let r of m.roads)
@@ -761,7 +777,8 @@ function prepare(m) {
         dz = z - p[j + 1],
         len = Math.hypot(dx, dz);
       if (!len) continue;
-      if (m.hasJunction && Math.hypot(x - chowk.x, z - chowk.z) < 21) continue;
+      // Do not invent through roads across mapped dead ends at junctions.
+      if (nearChowk(x,z,250)) continue;
       let reach = cls <= 2 ? 27 : 15,
         end = null,
         joined = false;
@@ -1451,7 +1468,7 @@ function buildRoads(i, j, details = true) {
       divider(s,h,point,strip);
       x1=s.x1; z1=s.z1; dx=(x2-x1)/d; dz=(z2-z1)/d;
     } else divider(s,h,point,strip);
-    if (s.circle && !junction) {
+    if (s.circle && !junction?.syntheticRing) {
       let [x, z, r] = s.circle;
       disk(x, z, r, 0.09, white, 40);
       disk(x, z, r - 0.32, 0.11, [0.12, 0.34, 0.13], 40);
@@ -2996,6 +3013,7 @@ function reserveSites(m) {
 }
 function siteCollision(x, z, rad, out) {
   for (let q of squares) {
+    if (!q.statue) continue;
     let monument = q.statue;
     let dx = x - monument.x,
       dz = z - monument.z,
@@ -3489,6 +3507,31 @@ function roadGuides(m) {
     // A shared road graph drives the junction mesh, collision and directions.
     let spot = { x: p.x, z: p.z, nx: Math.sin(0.38), nz: Math.cos(0.38), kind: 'chowk' };
     p.radius = /Kutchery|Albert Ekka/.test(p.name) ? 15 : 13;
+    // A junction label is not proof of a roundabout. Route along the
+    // existing graph and only place a monument inside a surveyed island.
+    if (!m.demo && !/Kutchery Chowk/i.test(p.name)) {
+      let best=Infinity;
+      for (const n of nodes) {
+        const d=Math.hypot(p.x-n.x,p.z-n.z);
+        const score=d+(n.adj.size<3?12:0)+(n.width<9?4:0);
+        if (score<best) { best=score; anchor=n; }
+      }
+      if (!anchor) {
+        // An isolated label must not prevent the rest of the city loading.
+        squares.pop();
+        continue;
+      }
+      p.anchor=anchor;
+      const island=nearby(p.x,p.z).find(s=>s.circle &&
+        Math.hypot(s.circle[0]-p.x,s.circle[1]-p.z)<s.circle[2]+10);
+      if (island && island.circle[2]>=5) {
+        const [x,z,r]=island.circle;
+        p.statue={...spot,x,z,name:p.name,index:id};
+        p.radius=r+island.width/2;
+      }
+      continue;
+    }
+    p.syntheticRing=true;
     let ring = [],
       N = 40;
     function register(a, b, width, loop) {
@@ -4260,7 +4303,7 @@ function setupPlaces() {
       });
   });
   places.forEach(function (pl) {
-    if (pl.kind === 'shop' || pl.kind === 'road' || pl.kind === 'ring' || pl.kind === 'fuel' || pl.run || pl.statue) return;
+    if (pl.kind === 'shop' || pl.kind === 'road' || pl.kind === 'ring' || pl.kind === 'fuel' || pl.run || pl.kind === 'chowk') return;
     var col = BEACON[pl.kind] || BEACON.other;
     var beam = new THREE.Mesh(
       new THREE.CylinderGeometry(1.6, 1.6, 140, 10, 1, true),
@@ -5260,7 +5303,8 @@ function localRoads({ x, z }) {
         if (distanceTo(s, x, z) <= 310) roads.push(s);
   return roads;
 }
-const life = createStreetLife({ getRoads: localRoads, squares, clear: walkClear, random: mulberry(27) });
+const trafficRings = [];
+const life = createStreetLife({ getRoads: localRoads, squares: trafficRings, clear: walkClear, random: mulberry(27) });
 const renderLife = flat ? null : createStreetView({ scene, makeCar, releaseVehicle, makeHuman, swing, shadow });
 function updateLife(dt, x, z) {
   if (!insideMall) {
@@ -5463,14 +5507,14 @@ function drawMini(px, pz) {
       }
   }
   for (let pl of places) {
-    if (!pl.run && !pl.statue) continue;
+    if (!pl.run && pl.kind !== 'chowk') continue;
     let q = toMap((pl.statue || pl).x - px, (pl.statue || pl).z - pz, s);
     if (Math.hypot(...q) > W / 2 - 8) continue;
     mg.fillStyle = pl.kind === 'mall' ? '#6efbe0' : '#ffd177';
     mg.fillRect(q[0] - 8, q[1] - 8, 16, 16);
     mg.fillStyle = '#102338';
     mg.font = 'bold 13px sans-serif';
-    mg.fillText(pl.statue ? 'C' : pl.kind === 'mall' ? 'M' : 'T', q[0] - 5, q[1] + 5);
+    mg.fillText(pl.kind === 'chowk' ? 'C' : pl.kind === 'mall' ? 'M' : 'T', q[0] - 5, q[1] + 5);
   }
   pickups.forEach(function (k) {
     if (k.got) return;
@@ -6531,8 +6575,6 @@ Promise.all([
           m.junctions.push([name, x, z]);
     }
     applyPlan(m);
-    if (!m.demo) m.roads = combineRoads(m.roads, roadNames).concat(extraRoads);
-    facingShops=m.demo?[]:ratuShops(m.roads);
     prepare(m);
     ratuWayfinding(m);
     loadSurvey(m);
@@ -6555,11 +6597,12 @@ Promise.all([
     }
     pumps(m);
     roadGuides(m);
+    trafficRings.push(...squares.filter(q=>q.syntheticRing));
     squares.forEach(installSignals);
     setupPlaces();
     if (!m.demo && !flat) {
       sites.forEach((s) => buildSite(s));
-      for (let q of squares) buildSite(q.statue, true);
+      for (let q of squares) if (q.statue) buildSite(q.statue, true);
     }
     var start = m.demo ? places[0] || { x: 0, z: 0 } : { x: 1595.2, z: -3861 }; // Kutchery Chowk, same anchor as localNames
     var r = nearestRoad(start.x, start.z, 200);
