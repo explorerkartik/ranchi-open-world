@@ -8,7 +8,7 @@ const url = process.env.GAME_URL || 'http://127.0.0.1:3000';
 const offline = url.startsWith('file:');
 const errors = [];
 const tick = (p, n = 1, draw = false) => p.evaluate(([n, draw]) => window.stepGame(n, draw), [n, draw]);
-async function game(browser, mobile = false, flat = false) {
+async function game(browser, mobile = false, flat = false, preparePage) {
   const p = await browser.newPage({
     viewport: mobile
       ? process.env.LANDSCAPE
@@ -78,6 +78,7 @@ async function game(browser, mobile = false, flat = false) {
       });
     }
   }, flat);
+  if (preparePage) await preparePage(p);
   await p.goto(url, { timeout: 70000 });
   await p.waitForFunction(() => window.__rw, null, { timeout: 60000, polling: 100 });
   if (!flat) {
@@ -102,7 +103,8 @@ async function drive(p) {
   await tick(p, 180);
   assert.equal(await p.evaluate(() => __rw.mode), 'car');
 }
-(async () => {
+module.exports = { game, tick, drive, errors };
+if (require.main === module) (async () => {
   const browser = await chromium.launch({
     executablePath: process.env.CHROMIUM || undefined,
     args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-dev-shm-usage']

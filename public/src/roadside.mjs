@@ -71,6 +71,10 @@ export function medianRuns(s, squares, nearby, distanceTo) {
     const t=(a+b)/2;
     const x = s.x1+t*dx, z = s.z1+t*dz;
     if (junctions.some(q => Math.hypot(x-q.x,z-q.z) < q.radius+10)) continue;
+    // A shifted ground divider can overlap the foot of a parallel ramp.
+    // Use the same opening for the rendered rail and its collision shape.
+    if (!bridge && nearby(x,z).some(r=>r.y1!=null && Math.min(r.y1,r.y2)<1.2 &&
+        Math.max(r.y1,r.y2)>1.2 && distanceTo(r,x,z)<r.width/2+1.55)) continue;
     if (nearby(x,z).some(r => r !== s && (r.y1 != null) === bridge &&
       Math.abs((r.x2-r.x1)*dz-(r.z2-r.z1)*dx) > 0.23*Math.hypot(r.x2-r.x1,r.z2-r.z1) &&
       distanceTo(r,x,z) < r.width/2+3)) continue;

@@ -1,3 +1,4 @@
+import { bridgeJoins, splitDeck, upperRise, joinDeckEdges } from './bridge-layout.mjs';
 import { clearApproaches, alignMedians } from './median-layout.mjs';
 import { ratuShops, deshpran, freshWay, deshpranWay, shaniWay } from './ratu-shops.mjs';
 import { addStreetLabels, streetNames, applySurveyLabels, searchAlias, mapFeatures, extraRoads } from './street-names.mjs';
@@ -655,12 +656,8 @@ function prepare(m) {
     }
   } else facingShops=[];
   // Continuous slopes on consecutive mapped bridge spans.
-  const ends = new Map();
-  for (let r of m.roads)
-    if (r[3] && r[2].length) {
-      let p = r[2];
-      for (let a of [p.slice(0, 2), p.slice(-2)]) ends.set(a.join(), 1 + (ends.get(a.join()) || 0));
-    }
+  const ends = bridgeJoins(m.roads);
+  const spans=[];
   const wayNames = m.demo ? {} : streetNames(roadNames, facingShops.length > 0);
   m.roads.forEach(function (r, ri) {
     var cls = r[0],
@@ -733,18 +730,13 @@ function prepare(m) {
         if (flyover) {
           segment.flyover=true;
           segment.width=15;
-          // Match the edge normals on both sides of a bend to close deck seams.
-          const normal=(j)=>{
-            const a=Math.max(0,j-2), b=Math.min(p.length-2,j+2);
-            const u=p[b]-p[a], v=p[b+1]-p[a+1], d=Math.hypot(u,v);
-            return [-v/d,u/d];
-          };
-          segment.normals=[normal(i),normal(i+2)];
         }
         if (r[3]) {
-          segment.y1 = rise(along);
+          if (splitDeck(ri)) segment.width=8.4;
+          segment.y1 = rise(along)+upperRise(ri,sz);
           along += len / n;
-          segment.y2 = rise(along);
+          segment.y2 = rise(along)+upperRise(ri,ez);
+          spans.push(segment);
         }
         if (circle) {
           segment.circle = circle;
@@ -764,6 +756,7 @@ function prepare(m) {
       }
     }
   });
+  joinDeckEdges(spans);
   // Compact loops assembled from separate ways in the Ranchi map.
   if (!m.demo)
     for (let [x, z, limit] of [
@@ -1149,6 +1142,7 @@ function pillarRuns(s) {
 }
 function roadRuns(s) {
   // Bundled map way 247 links the Shaheed approach to Ratu Road by SBI.
+  if (s.y1!=null && splitDeck(s.way)) return [];
   if ((s.oneway && !s.median) || s.way === 247 || s.serviceSide || s.noMedian) return [];
   s=s.median || s;
   if (!medianCache.has(s)) medianCache.set(s, medianRuns(s, squares, nearby, distanceTo));
@@ -1274,8 +1268,8 @@ function buildRoads(i, j, details = true) {
         face(A, C, D, color);
       }
       band(-w, w, 0, 0, c);
+      band(w,-w,-.55,-.55,[.32,.33,.34]);
       if (s.flyover) {
-        band(w,-w,-.55,-.55,[.32,.33,.34]);
         for (const k of [-1,1]) for (let t=0;t<L;t+=8) {
           const a=t/L,b=Math.min(1,(t+3.6)/L),offset=k*w/2;
           const A=edge(a,offset-.08,.018),B=edge(b,offset-.08,.018);
@@ -1295,6 +1289,9 @@ function buildRoads(i, j, details = true) {
       }
       for (let k of [-1, 1]) {
         band(k * (w - 0.55), k * (w - 0.4), 0.02, 0.02, white);
+        // Leave the Rajendra Chowk branch open on the through deck.
+        if ((s.way===19418 && k<0 && z1>=-62 && z1<-33) ||
+            (s.way===19441 && k>0 && z1<-28)) continue;
         band(k * w, k * w, -0.55, 0.77, [0.48, 0.48, 0.46]);
         band(k * w, k * (w - 0.25), 0.77, 0.77, gold);
       }
@@ -1316,15 +1313,25 @@ function buildRoads(i, j, details = true) {
       }
       if (L > 14 && Math.min(y, Y) > 3) {
         let a = edge(0.5, 0, -0.12);
-        // A pier fits in the protected median only outside side-street openings.
-        const clear=s.flyover ? s.pillarStrip && pillarRuns(s).some(r=>r.a+1<L/2 && r.b-1>L/2)
-          : !nearby(a[0], a[2]).some((t) => t.y1 == null && distanceTo(t, a[0], a[2]) < t.width / 2 + 1.3);
-        if (clear)
-          for (let k = 0; k < 10; k++) {
-            let pt = (i, H) => [a[0] + Math.cos((i * PI) / 5), H, a[2] + Math.sin((i * PI) / 5)];
-            face(pt(k, 0), pt(k + 1, 0), pt(k, a[1]), black);
-            face(pt(k, a[1]), pt(k + 1, 0), pt(k + 1, a[1]), black);
+        // Support protected median strips even where the surface road runs
+        // under the deck. Leave gaps at turns and over lower bridge decks.
+        const protectedStrip=s.pillarStrip && pillarRuns(s).some(r=>r.a+1.1<L/2 && r.b-1.1>L/2);
+        const around=nearby(a[0],a[2]);
+        const clear=protectedStrip || (!s.pillarStrip && !around.some(t=>
+          t.y1==null && distanceTo(t,a[0],a[2]) < t.width/2+1.3));
+        const lowerDeck=around.some(t=>t.y1!=null && Math.max(t.y1,t.y2)<a[1]-1 &&
+          distanceTo(t,a[0],a[2])<t.width/2+2.5);
+        if (clear && !lowerDeck) {
+          // Flared concrete cap meets the underside of the slab.
+          const top=a[1]-.43, concrete=[.43,.44,.42];
+          const pt=(i,H,r)=>[a[0]+r*Math.cos(i*PI/6),H,a[2]+r*Math.sin(i*PI/6)];
+          for (let k=0;k<12;k++) {
+            for(const [h,H,r,R] of [[0,top-.85,.92,.92],[top-.85,top,.92,2.25]]) {
+              face(pt(k,h,r),pt(k+1,h,r),pt(k,H,R),concrete);
+              face(pt(k,H,R),pt(k+1,h,r),pt(k+1,H,R),concrete);
+            }
           }
+        }
       }
       continue;
     }
@@ -3017,8 +3024,10 @@ function deck(x, z, last = 0) {
       t = clamp(((x - s.x1) * dx + (z - s.z1) * dz) / (dx * dx + dz * dz), 0, 1);
     let d = distanceTo(s, x, z),
       y = s.y1 + t * (s.y2 - s.y1);
-    if (d < s.width / 2 + 0.25 && d < best && Math.abs(y - last) < 0.85) {
-      best = d;
+    // Prefer continuity over lateral proximity where ramps overlap.
+    const delta=Math.abs(y-last), score=d+Math.max(0,delta-.22)*2;
+    if (d < s.width / 2 + 0.25 && score < best && delta < 0.85) {
+      best = score;
       h = y;
     }
   }

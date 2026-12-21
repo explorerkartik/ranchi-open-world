@@ -326,3 +326,32 @@ test('named street and numbered opposite carriageway share a single physical med
   assert.ok(medianContact(a.median,runs,30,4.5,1));
   for(const z of [0,9])assert.equal(medianContact(a.median,runs,30,z,1),undefined);
 });
+
+test('Bridge branch connects at an interior vertex and the upper road clears MG Road', async () => {
+  const { bridgeJoins, upperRise } = await import('../public/src/bridge-layout.mjs');
+  const joins = bridgeJoins([[2,0,[0,0,5,0,10,0],1],[2,0,[5,0,5,10],1]]);
+  assert.equal(joins.get('5,0'),3);
+  assert.equal(joins.get('0,0'),1);
+  assert.equal(upperRise(19417,-315),6.4);
+  assert.equal(upperRise(58,-315),0);
+  assert.equal(upperRise(19418,-46.8),upperRise(19441,-46.8));
+  assert.equal(upperRise(19417,-433.5),upperRise(19436,-433.5));
+});
+
+test('Offset deck edges share the same point at bends and ignore stacked ways', async () => {
+  const { joinDeckEdges } = await import('../public/src/bridge-layout.mjs');
+  const a={x1:0,z1:0,x2:10,z2:0,y1:0,y2:5.8};
+  const b={x1:10,z1:0,x2:20,z2:5,y1:5.8,y2:5.8};
+  joinDeckEdges([a,b,{...b,y1:12.2,y2:12.2}]);
+  assert.deepEqual(a.normals[1],b.normals[0]);
+  assert.ok(a.normals[1][0]<0);
+});
+
+test('Parallel ramp exit cuts through the shifted ground median only near its foot', () => {
+  const line={cls:1,width:15,x1:0,z1:0,x2:90,z2:0};
+  const ramp={width:8.4,x1:20,z1:3,x2:50,z2:3,y1:0,y2:2.55};
+  const distance=(_,x,z)=>Math.hypot(x-Math.max(20,Math.min(50,x)),z-3);
+  const runs=medianRuns(line,[],()=>[ramp],distance);
+  assert.equal(medianContact(line,runs,22,0,1),undefined);
+  assert.ok(medianContact(line,runs,78,0,1));
+});
