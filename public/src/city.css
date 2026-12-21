@@ -1,0 +1,23 @@
+#start .box,#cityPanel{background:linear-gradient(145deg,#142934f5,#08141cf7);color:#edf4f2;border:1px solid #95e7db40;border-radius:20px;box-shadow:0 22px 80px #010a10a6;padding:26px;width:min(400px,90vw);box-sizing:border-box}
+#start h1{font-size:clamp(48px,5vw,78px);line-height:1;margin:12px 0 3px}
+#start .subtitle{letter-spacing:.43em;color:#fbb65e}
+#start .location{margin:12px 0 20px}
+#signin{display:grid;gap:10px}
+#signin input,#cityPanel select{display:block;width:100%;font:15px sans-serif;background:#07151e;border:1px solid #47606a;border-radius:8px;padding:10px;color:white;margin-top:5px;box-sizing:border-box;user-select:text;min-width:0}
+.actions{display:flex;align-items:center;gap:7px;margin:9px 0}
+.actions>*{flex:1}
+#signin button,#cityPanel button,#logout{background:#233e4b;color:#f2fbff;border:1px solid #ffffff24;border-radius:8px;padding:11px 9px;cursor:pointer;font-weight:bold}
+#signin button:first-child,#cityPanel #backCity,#resumeCity{background:#79f0c7;color:#062126}
+#cityPanel button:hover,#signin button:hover,#logout:hover{outline:2px solid #ffbf62}
+#profileInfo,#receipt,#wallet{color:#ffd085;font-size:13px;margin:10px 0}
+#start summary,#cityPanel summary{cursor:pointer;color:#9cdbdc;font-weight:bold;padding:10px 0}
+#start [hidden],#cityPanel [hidden]{display:none!important}
+#cityPanel{width:min(480px,92vw);max-height:88vh;overflow:auto;line-height:1.45;font:15px/1.45 system-ui;touch-action:pan-y}
+#cityPanel::backdrop{background:#02111bc9;backdrop-filter:blur(6px)}
+#cityPanel details{border-block:1px solid #ffffff22;padding:8px 0 16px;margin-bottom:12px}
+#cityPanel select{width:auto;max-width:100%;display:inline-block}
+#cityPanel #dealer{flex:2}
+#mission small{grid-column:1/-1;max-width:225px;line-height:1.35;white-space:normal;font:600 12px/1.35 system-ui}
+#balance{color:#85f8cb}
+#mission #chapter{color:#ffc067}
+.garage-open #pauseCity{display:none}

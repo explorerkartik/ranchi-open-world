@@ -3,13 +3,14 @@ export function atmosphere(scene, ground, canvasTex, rng) {
   const sky = new THREE.Mesh(
     new THREE.SphereGeometry(1100, 36, 18),
     new THREE.ShaderMaterial({
+      uniforms:{brightness:{value:1}},
       side: THREE.BackSide,
       depthWrite: false,
       fog: false,
       vertexShader:
         'varying vec3 ray; void main(){ray=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
       fragmentShader: [
-        'varying vec3 ray;',
+        'uniform float brightness; varying vec3 ray;',
         'float rnd(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}',
         'float n(vec2 p){vec2 i=floor(p);vec2 f=fract(p);f=f*f*(3.-2.*f);',
         'return mix(mix(rnd(i),rnd(i+vec2(1,0)),f.x),mix(rnd(i+vec2(0,1)),rnd(i+vec2(1)),f.x),f.y);}',
@@ -22,7 +23,7 @@ export function atmosphere(scene, ground, canvasTex, rng) {
         'float cloud=n(uv)*.52+n(uv*2.6)*.27+n(uv*5.7)*.14+n(uv*13.2)*.07;',
         'sky=mix(sky,vec3(1.,.97,.91),smoothstep(.51,.77,cloud)*smoothstep(.04,.23,h)*.72);',
         'sky+=vec3(.36,.226,.093)*pow(sun,9.)+vec3(.58,.53,.42)*pow(sun,300.);',
-        'gl_FragColor=vec4(sky,1.);}'
+        'gl_FragColor=vec4(sky*brightness,1.);}'
       ].join('\n')
     })
   );
@@ -41,7 +42,8 @@ export function atmosphere(scene, ground, canvasTex, rng) {
   soil.repeat.set(740, 740);
   ground.material.color.setRGB(0.69, 0.79, 0.67);
   ground.material.map = soil;
-  return (camera) => {
+  return (camera, brightness=1) => {
+    sky.material.uniforms.brightness.value=brightness;
     sky.position.copy(camera.position);
     // Offset the moving ground's UV origin to keep the texture in world space.
     soil.offset.set((ground.position.x * 740) / 6000, (-ground.position.z * 740) / 6000);

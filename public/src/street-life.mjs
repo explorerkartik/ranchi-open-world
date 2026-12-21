@@ -171,7 +171,7 @@ export function driveNPC(car, dt, obstacles, network, random = Math.random) {
     car.brake = true;
     return;
   }
-  let target = car.cruise, gap = Infinity, length = 0, prev = car;
+  let target = car.cruise * (car.visibilityFactor ?? 1), gap = Infinity, length = 0, prev = car;
   car.waiting = null;
   for (const p of car.path) {
     length += distance(prev, p);
@@ -346,7 +346,7 @@ export function createStreetLife({ getRoads, squares, clear, random = Math.rando
       if (cars.length >= maxCars && walkers.length >= maxPeople) break;
     }
   }
-  function update(dt, focus, visitors, lite) {
+  function update(dt, focus, visitors, lite, visibilityFactor=1) {
     if (!(dt > 0)) return;
     const fresh = !center || distance(center, focus) > 145;
     if (fresh) reset();
@@ -368,7 +368,10 @@ export function createStreetLife({ getRoads, squares, clear, random = Math.rando
     const vehicles = cars.concat(visitors.filter((o) => !o.walking));
     for (const p of walkers) walkNPC(p, dt, vehicles, clear);
     const obstacles = [...visitors, ...cars, ...walkers];
-    for (const c of cars) driveNPC(c, dt, obstacles, network, random);
+    for (const c of cars) {
+      c.visibilityFactor=visibilityFactor;
+      driveNPC(c, dt, obstacles, network, random);
+    }
   }
   return { cars, walkers, update, reset };
 }

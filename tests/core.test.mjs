@@ -355,3 +355,51 @@ test('Parallel ramp exit cuts through the shifted ground median only near its fo
   assert.equal(medianContact(line,runs,22,0,1),undefined);
   assert.ok(medianContact(line,runs,78,0,1));
 });
+
+import { chapters, fresh, objective, complete, spend, unlock, alertPolice, pursuit, forecast } from '../public/src/career.mjs';
+import { webcrypto } from 'node:crypto';
+test('Local profiles reject a wrong password, isolate saves and keep credentials out of plaintext',async()=>{
+  if(!globalThis.crypto)globalThis.crypto=webcrypto;
+  const db=new Map(),store={getItem:k=>db.get(k)??null,setItem:(k,v)=>db.set(k,v)};
+  const first=await unlock(store,'Aman','test-only-phrase',true);
+  assert.equal(first,await unlock(store,'aman','test-only-phrase',false));
+  assert.ok(![...db.values()].join('').includes('test-only-phrase'));
+  await assert.rejects(unlock(store,'Aman','incorrect',false));
+  assert.notEqual(first,await unlock(store,'Meera','test-only-phrase',true));
+});
+test('Crime City route requires the correct actions, gives one payout and ends in free roam',()=>{
+  const s=fresh(1);
+  for(const c of chapters){
+    const driving=['stop','race','escape'].includes(c[4]);
+    assert.equal(objective(s,.1,80,driving,0),'');
+    if(c[4]==='stop')assert.equal(objective(s,.1,2,true,12),'');
+    if(c[4]==='escape'){
+      assert.equal(objective(s,.1,2,true,12),'');
+      pursuit(s,24,80);
+    }
+    assert.equal(objective(s,5,1,driving,0),'next');
+    assert.equal(complete(s),c[5]);
+  }
+  assert.equal(complete(s),0);
+  assert.equal(s.stage,8);
+  assert.ok(spend(s,12000));
+  assert.equal(spend(s,s.cash+1),false);
+  assert.equal(spend(s,-1),false);
+});
+test('Race timeout returns to witness without a second payment',()=>{
+  const s=fresh(1);s.stage=3;
+  assert.equal(objective(s,151,30,true,15),'retry');
+  assert.equal(s.stage,2);assert.equal(complete(s),0);
+});
+test('Patrol pursuit caps stars, charges only once and preserves a nonnegative balance',()=>{
+  const s=fresh(1);s.cash=80;
+  alertPolice(s,2);alertPolice(s,2);assert.equal(s.wanted,3);
+  assert.equal(pursuit(s,2,3),'');assert.match(pursuit(s,1,3),/80/);
+  assert.equal(s.cash,0);assert.equal(s.wanted,0);
+});
+test('Auto weather and daylight follow independent clocks',()=>{
+  const s=fresh(1);s.clock=0;s.seconds=121;
+  assert.deepEqual(forecast(s),{daylight:0,weather:'Rain'});
+  s.clock=12;s.weather='Fog';
+  assert.deepEqual(forecast(s),{daylight:1,weather:'Fog'});
+});

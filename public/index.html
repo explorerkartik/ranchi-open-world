@@ -1,11 +1,12 @@
 <!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8">
-<title>Ranchi Open World · City Drive 18</title>
+<title>Ranchi Open World · Ranchi Crime City</title>
 <!-- Character assets generated using HumanForge and CC0 MakeHuman / MPFB2 assets. https://github.com/abdulrehman043/humanforge/blob/main/LICENSE.ASSETS.md | GLTFLoader three.js r128 MIT -->
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link rel="stylesheet" href="src/base.css">
 <link rel="stylesheet" href="src/interface.css">
+<link rel="stylesheet" href="src/city.css">
 </head>
 <body class="garage-open">
 <canvas id="c"></canvas>
@@ -15,12 +16,12 @@
   <div class="pill" id="demo" hidden>Ranchi · Demo map</div>
 </div>
 <button aria-label="Open city map" id="mapwrap"><canvas id="map" width="264" height="264"></canvas></button>
-<div class="hud" id="mission"><span>Litti Chokha</span><b id="cnt">0/10</b><div id="timer">0:00</div><strong id="target" aria-label="Nearest litti"></strong></div>
+<div class="hud" id="mission"><span id="chapter">Crime City</span><small id="task"></small><small id="balance"></small><b id="cnt">0/8</b><div id="timer">0:00</div><strong id="target" aria-label="Active mission"></strong></div>
 <div class="hud" id="speed"><b id="gear">P</b><span id="spd">0</span><small>km/h</small><small id="tank"></small></div>
 <div class="hud" id="signalHud" hidden style="top:clamp(86px,22%,200px);left:50%;transform:translateX(-50%);background:#0e192bee;border:2px solid;border-radius:9px;padding:7px 10px;font:bold 13px Arial;white-space:nowrap"></div>
 <button hidden class="b" id="pump" style="position:fixed;bottom:26%;left:50%;transform:translateX(-50%);z-index:4;background:#0a5148">Refuel · G</button><button hidden class="b" id="visit" style="position:fixed;bottom:24%;left:50%;transform:translateX(-50%);z-index:4;background:#0a5148">Enter mall · I</button><div class="hud" role="status" id="toast"></div>
 <div class="hud" id="hint">WASD &nbsp; Move &nbsp; · &nbsp; Shift &nbsp; Run &nbsp; · &nbsp; C &nbsp; Call ride &nbsp; · &nbsp; ? &nbsp; Controls</div>
-<div class="btns" id="menu"><button class="b" id="lights" hidden>L · Lights</button><button class="b" id="radio" hidden>R · Music</button><button class="b" id="horn" hidden aria-label="Sound horn">H · Horn</button><button class="b" id="bPlaces" type="button">Places</button><button class="b" id="bMap" type="button">Map</button><button class="b" id="help" aria-label="How to play">?</button></div>
+<div class="btns" id="menu"><button class="b" id="pauseCity">Game · Esc</button><button class="b" id="lights" hidden>L · Lights</button><button class="b" id="radio" hidden>R · Music</button><button class="b" id="horn" hidden aria-label="Sound horn">H · Horn</button><button class="b" id="bPlaces" type="button">Places</button><button class="b" id="bMap" type="button">Map</button><button class="b" id="help" aria-label="How to play">?</button></div>
 <div class="btns" id="acts"><button class="b" id="portrait">Face</button><button class="b" id="switcher">Character</button><button class="b" data-drive="reverse" aria-label="Reverse">Rev</button><button class="b" data-drive="gas" aria-label="Accelerate">Gas</button><button class="b" id="jump">Jump</button><button class="b" id="run" type="button">Run</button><button class="b main" id="act" type="button">Car bulao</button></div>
 <div id="steering" class="btns" role="group" aria-label="Steering">
   <button class="b" data-drive="left" aria-label="Steer left">❮</button>
@@ -41,10 +42,19 @@
 
 <div class="card" id="start">
   <div class="box">
-    <div class="eyebrow"><i></i> JH 01 &nbsp; / &nbsp; CITY DRIVE &nbsp; 18</div>
+    <div class="eyebrow"><i></i> JH 01 &nbsp; / &nbsp; STORY &nbsp; / &nbsp; 01</div>
     <h1>RAN<em>CHI</em></h1>
-    <div class="subtitle">OPEN WORLD</div>
+    <div class="subtitle">CRIME CITY</div>
     <p class="location">Kutchery Chowk &nbsp;·&nbsp; Jharkhand</p>
+    <form id="signin">
+    <label>Local profile<input id="account" maxlength="14" autocomplete="username" placeholder="Player name"></label>
+    <label>Password<input id="secret" type="password" autocomplete="current-password" placeholder="8+ characters"></label>
+    <div class="actions"><button>Log in</button><button id="register" type="submit">Create profile</button></div>
+    </form>
+    <div id="profileInfo" role="status">Guest · Progress stays in this browser</div>
+    <button id="logout" hidden>Switch profile</button>
+    <button id="resumeCity" class="go" disabled hidden>Continue</button>
+    <details id="config"><summary>Garage &amp; character</summary>
     <label class="l" for="garage">Choose your ride</label>
     <select id="garage">
       <option value="0">Maruti Suzuki Swift · Hatchback</option>
@@ -72,17 +82,30 @@
       <label>Player name<input id="name" maxlength="14" placeholder="Player" autocomplete="off"></label>
       <label id="qualityField">Graphics<select id="quality"><option value="auto">Auto</option><option value="lite">Lite</option><option value="high">High</option></select></label>
     </div>
-    <button class="go" id="play" type="button" disabled>Loading Ranchi…</button>
+    </details><button class="go" id="play" type="button" disabled>Loading Ranchi…</button>
     <button id="guide" class="quiet" type="button">How to play</button>
     <div id="loader" role="status">Loading the city…</div>
   </div>
 </div>
+<dialog id="cityPanel">
+  <div class="eyebrow">JH 01 &nbsp; / &nbsp; PAUSED</div>
+  <h2 id="brief"></h2><p id="plot"></p><p id="wallet"></p>
+  <div class="actions"><button id="backCity">Resume</button><button id="saveCity">Save Game</button><button id="exitCity">Save &amp; Exit</button></div>
+  <p id="receipt" role="status"></p>
+  <details open><summary>Shop &amp; garage</summary>
+  <div class="actions"><button id="repair">Repair · ₹500</button><button id="fuelUp">Refuel · ₹250</button></div>
+  <div class="actions"><select id="dealer" aria-label="Dealership"></select><button id="buy"></button></div>
+  <button id="home">Buy Kutchery safe house · ₹12,000</button></details>
+  <label>Weather <select id="climate"><option>Auto</option><option>Clear</option><option>Rain</option><option>Fog</option></select></label>
+  <button id="timeSkip">Advance 6 hours</button>
+  <p>Autosave every 10 seconds on this browser. Exit returns to the title screen.</p>
+</dialog>
 <div class="card" id="win" hidden>
   <div class="box">
     <div class="tag">Mission complete</div>
-    <h1>SAB <em>MIL GAYA</em></h1>
+    <h1>CASE <em>CLOSED</em></h1>
     <p id="winTxt"></p>
-    <button class="go" id="again" type="button">Phir se khel</button>
+    <button class="go" id="again" type="button">Free roam</button>
   </div>
 </div>
 
@@ -92,7 +115,7 @@
   <h2>How to play</h2>
   <button type="button" id="benchmark" class="b">Test FPS · 20 s</button>
   <output id="fpsResult" aria-live="polite">Play normally during the test.</output>
-  <p>Find all 10 litti chokha. Follow the orange arrow and distance. Walk or drive through a glowing marker to collect it.</p>
+  <p>Follow the orange marker for the current objective. Esc opens your story, shop and save menu. Use C to call your vehicle and F to enter or exit.</p>
   <dl>
     <dt>Move</dt><dd>WASD or arrows · Shift runs · Space jumps</dd>
     <dt>Vehicle</dt><dd>C calls · F enters or exits · Space brakes · S reverses after stopping</dd>
@@ -101,7 +124,7 @@
     <dt>Explore</dt><dd>M map · P places · I mall · G refuel or charge</dd>
     <dt>Touch</dt><dd>Drag left to walk. Hold the arrows to steer and Gas to accelerate. Hold Rev to reverse. Drag on the right to look. Pinch on the right to zoom. Hold Brake to stop.</dd>
   </dl>
-  <p class="muted">Tap the mini map for fast travel. The orange line points straight to the nearest litti. Green dots are other players.</p>
+  <p class="muted">Tap the mini map for fast travel. The orange line points straight to the active objective. Green dots are other players.</p>
   <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>
   <p class="muted">Height estimates sampled and rounded from
   <a href="https://sites.research.google/gr/open-buildings/temporal/" target="_blank" rel="noopener">Google Open Buildings Temporal v1 (2023)</a> ·

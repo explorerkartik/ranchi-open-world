@@ -1,3 +1,4 @@
+import { chapters, fresh as freshCareer, objective, complete, spend, unlock, forecast, alertPolice, pursuit } from './career.mjs';
 import { bridgeJoins, splitDeck, upperRise, joinDeckEdges } from './bridge-layout.mjs';
 import { clearApproaches, alignMedians } from './median-layout.mjs';
 import { ratuShops, deshpran, freshWay, deshpranWay, shaniWay } from './ratu-shops.mjs';
@@ -65,7 +66,7 @@ try {
   cv = fresh;
   flat = cv.getContext('2d');
   var notice = document.createElement('p');
-  notice.textContent = '2D mode · Orange = litti, yellow = vehicle';
+  notice.textContent = '2D mode · Orange = objective, yellow = vehicle';
   document.body.classList.add('flat');
   $('styleRow').hidden = $('qualityField').hidden = $('paints').hidden = true;
   $('play').before(notice);
@@ -2828,6 +2829,7 @@ function leaveMall() {
   arrival = null;
 }
 function visit() {
+  if(career.wanted&&!insideMall)return toast("Lose police before entering");
   if (insideMall) {
     let a = insideMall;
     leaveMall();
@@ -4196,6 +4198,8 @@ function traffic(x, z, now) {
   let arm = q.arms.reduce((a, b) => (dx * b.dx + dz * b.dz > dx * a.dx + dz * a.dz ? b : a));
   let speed = mode === 'car' ? Math.round(Math.abs(car.v) * 3.6) : 0;
   if (dist <= 35 && speed > LIMIT && !q.caught) {
+    alertPolice(career);
+    toast('Speed camera · Police alerted');
     q.caught = true;
     q.flashUntil = now + 260;
     q.notice = now + 2400;
@@ -4454,6 +4458,7 @@ function setupPlaces() {
 }
 let arrival = null;
 function teleport(x, z, site) {
+  if (!insideMall && (career.race || career.wanted)) return toast('Fast travel locked during a race or pursuit');
   leaveMall();
   if (ride) return;
   life.reset();
@@ -4499,35 +4504,8 @@ function teleport(x, z, site) {
 }
 
 /* ================= pickups ================= */
-var TOTAL = 10,
-  pickups = [],
-  collected = 0;
-// A roasted litti and a soft, tapered locator use only shared resources.
-const bake = mulberry(77);
-const bread = canvasTex(256, 128, (ctx) => {
-  ctx.fillStyle = '#eaa049';
-  ctx.fillRect(0, 0, 256, 128);
-  for (let i = 0; i < 850; i++) {
-    ctx.fillStyle = i % 3 ? '#82381655' : '#ffe68999';
-    ctx.beginPath();
-    ctx.arc(bake() * 256, bake() * 128, bake() * 2.4, 0, PI * 2);
-    ctx.fill();
-  }
-  for (let i = 0; i < 55; i++) {
-    ctx.fillStyle = '#532a17aa';
-    ctx.beginPath();
-    ctx.ellipse(bake() * 256, bake() * 128, bake() * 9, bake() * 3, bake() * PI, 0, PI * 2);
-    ctx.fill();
-  }
-});
-const pickGeo = new THREE.SphereGeometry(0.38, 22, 14);
-const pickMat = new THREE.MeshStandardMaterial({
-  map: bread,
-  bumpMap: bread,
-  bumpScale: 0.012,
-  roughness: 0.94,
-  emissive: 0x512400
-});
+const TOTAL=chapters.length, pickups=[];
+const pickGeo=new THREE.OctahedronGeometry(.62),pickMat=new THREE.MeshBasicMaterial({color:0xffc75e});
 const beamGeo = new THREE.CylinderGeometry(0.09, 0.56, 11, 12, 1, true);
 const beamMat = new THREE.MeshBasicMaterial({
   color: 0xffac25,
@@ -4556,7 +4534,7 @@ for (var pi = 0; pi < TOTAL; pi++) {
   pickups.push({ g: pg, s: ps, got: false, x: 0, z: 0 });
 }
 function scatterPickups() {
-  collected = 0;
+
   const candidates = [];
   const ci = Math.floor(spawn.x / CH),
     cj = Math.floor(spawn.z / CH);
@@ -4574,32 +4552,21 @@ function scatterPickups() {
         if (!inWater(x, z) && !squares.some((q) => Math.hypot(q.x - x, q.z - z) < 7)) candidates.push({ x, z });
       }
     }
-  const spots = placePickups(candidates, spawn, TOTAL);
-  pickups.forEach((k, i) => {
-    const angle = (i * 2 * PI) / TOTAL;
-    const { x, z } = spots[i] || { x: spawn.x + Math.sin(angle) * 31, z: spawn.z + Math.cos(angle) * 31 };
-    Object.assign(k, { x, z, got: false });
-    k.g.visible = true;
-    k.g.position.set(x, 0, z);
+  const fallback = placePickups(candidates,spawn,TOTAL,mulberry(407));
+  pickups.forEach((p,i)=>{
+    const c=chapters[i];
+    const r=!MAP.demo && nearestRoad(c[2],c[3],250,true);
+    const spot=r||fallback[i]||spawn;
+    p.x=spot.x;p.z=spot.z;
+    p.g.position.set(p.x,0,p.z);
   });
-  $('cnt').textContent = '0/' + TOTAL;
-}
-function collectAt(x, z, radius) {
-  if (finished || insideMall) return;
-  for (const k of pickups) {
-    if (k.got || Math.hypot(x - k.x, z - k.z) >= radius) continue;
-    k.got = true;
-    k.g.visible = false;
-    collected++;
-    $('cnt').textContent = collected + '/' + TOTAL;
-    toast(collected < TOTAL ? 'Litti chokha mila! ' + collected + '/' + TOTAL : 'Sab mil gaya!');
-  }
+  markStage();
 }
 
 /* ================= input ================= */
 window.addEventListener('keydown', function (e) {
   if (e.target && ['INPUT', 'SELECT'].includes(e.target.tagName)) return;
-  if ($('controls').open) return;
+  if ($('controls').open || panel.open) return;
   if (e.key === '?' || e.code === 'F1') {
     e.preventDefault();
     showControls();
@@ -4610,6 +4577,7 @@ window.addEventListener('keydown', function (e) {
     if (['Escape', 'KeyP', 'KeyM'].includes(e.code)) $('places').hidden = $('bigmap').hidden = true;
     return;
   }
+  if(e.code==='Escape')return openCity();
   keys[e.code] = true;
   if (e.code.indexOf('Arrow') === 0 || e.code === 'Space') e.preventDefault();
   if (e.repeat) return;
@@ -4815,7 +4783,259 @@ var nameEl = $('name');
 try {
   nameEl.value = localStorage.getItem('rw_name') || '';
 } catch (_) {}
-function begin() {
+let career=freshCareer(1), slot='rcc.guest', saved=null, lastSave=0, storageError=false;
+const panel=$('cityPanel'), rupees=n=>'₹'+n.toLocaleString('en-IN');
+function loadSlot() {
+  saved=null;
+  try {
+    saved=JSON.parse(localStorage.getItem(slot));
+    if (saved && (saved.version!==1 || !saved.state?.owned || !saved.car)) throw Error();
+    storageError=false;
+  } catch {saved=null;storageError=true;}
+  $('profileInfo').textContent=storageError?'Save unavailable · Check browser storage':
+    (slot==='rcc.guest'?'Guest':nameEl.value)+' · This browser only'+(saved?' · '+new Date(saved.date).toLocaleString():'');
+  $('resumeCity').hidden=!saved;
+  $('resumeCity').textContent=saved?'Continue · '+saved.state.stage+'/8 · '+rupees(saved.state.cash):'Continue';
+  $('signin').hidden=slot!=='rcc.guest';
+  $('logout').hidden=!$('signin').hidden;
+}
+$('signin').onsubmit=async e=>{
+  e.preventDefault();
+  const name=$('account').value.trim();
+  if ($('signin').inert) return;
+  $('signin').inert=true;
+  $('play').disabled=$('resumeCity').disabled=true;
+  try {
+    slot=await unlock(localStorage,name,$('secret').value,e.submitter===$('register'));
+    nameEl.value=name;
+    $('secret').value='';
+    loadSlot();
+  } catch(err){$('profileInfo').textContent=err.message;}
+  finally {
+    $('signin').inert=false;
+    $('play').disabled=$('resumeCity').disabled=!cityLoaded;
+  }
+};
+let cityLoaded=false;
+$('logout').onclick=()=>{slot='rcc.guest';nameEl.value='';loadSlot();};
+function storeGame(){
+  if (!started || storageError) return false;
+  const {x,z,h,level,present,damage,fuel}=car;
+  const record={version:1,date:Date.now(),state:career,elapsed,yaw,mode,
+    actor:current,outfit,paint:myColor,model:car.mesh.userData.model,
+    player:{x:insideMall?.x??P.x,z:insideMall?.z??P.z},car:{x,z,h,level,present,damage,fuel}};
+  try {
+    localStorage.setItem(slot,JSON.stringify(record));
+    lastSave=career.seconds;
+    return true;
+  } catch {toast('Save failed · Check browser storage');return false;}
+}
+window.addEventListener('pagehide',storeGame);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)storeGame();});
+function continueGame(){
+  if (!saved) return;
+  const s=saved;
+  selectVehicle(s.model,s.paint);
+  $('garage').value=String(s.model);
+  outfit=s.outfit;
+  $('outfit').value=String(outfit);
+  selectActor(s.actor);
+  begin(s);
+}
+function restore(s){
+  Object.assign(P,s.player);
+  Object.assign(car,s.car);
+  car.empty=car.fuel<=0;
+  elapsed=s.elapsed;
+  yaw=s.yaw;
+  if(car.present){
+    scene.add(car.mesh);
+    car.mesh.position.set(car.x,car.level,car.z);
+    car.mesh.rotation.y=car.h;
+    car.mesh.visible=true;
+  }
+  if(s.mode==='car'&&car.present){mode='car';camDist=7.8;}
+  P.mesh.position.set(P.x,0,P.z);
+}
+function markStage(){
+  pickups.forEach((p,i)=>{
+    p.got=i!==career.stage;
+    p.g.visible=!p.got;
+  });
+  const c=chapters[career.stage];
+  $('chapter').textContent=c?c[0]:'Case closed';
+  $('cnt').textContent=career.stage+'/'+TOTAL;
+  $('task').textContent=c?c[1]:'Free roam';
+}
+let patrol=null,trail=[],precipitation=null,conditions='Clear';
+const ambientCity=scene.children.find(o=>o.isHemisphereLight);
+$('climate').onchange=()=>purchase(0,()=>career.weather=$('climate').value);
+$('timeSkip').onclick=()=>purchase(0,()=>career.clock=(career.clock+6)%24);
+function cityWeather(dt){
+  career.clock=(career.clock+dt/60)%24;
+  const {weather,daylight}=forecast(career);
+  conditions=weather;
+  const rain=weather==='Rain', fog=weather==='Fog';
+  const level=(.23+.77*daylight)*(rain?.68:fog?.83:1);
+  moon.intensity=.77*level;
+  ambientCity.intensity=.82*level;
+  roadMat.color.setScalar(.22+.78*level);
+  scene.fog.color.setHex(fog?0xb4bdc8:rain?0x9baec2:0xe7dcc8).multiplyScalar(level);
+  if(qualityConfig)scene.fog.far=fog?Math.min(135,qualityConfig.far):rain?qualityConfig.far*.72:qualityConfig.far;
+  if(rain&&!precipitation&&renderer){
+    const vertices=[];
+    for(let i=0;i<750;i++){
+      const x=Math.random()*32-16,y=Math.random()*19,z=Math.random()*32-16;
+      vertices.push(x,y,z,x+.06,y-.55,z);
+    }
+    const geometry=new THREE.BufferGeometry();
+    geometry.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));
+    precipitation=new THREE.LineSegments(geometry,new THREE.LineBasicMaterial({color:0xc9e3ff,transparent:true,opacity:.49,depthWrite:false}));
+    scene.add(precipitation);
+  }
+  if(precipitation){
+    precipitation.visible=rain&&!insideMall;
+    precipitation.position.copy(camera.position);
+    precipitation.position.y-=9;
+    if(precipitation.visible){
+      const v=precipitation.geometry.attributes.position;
+      for(let i=1;i<v.array.length;i+=6){
+        v.array[i]=(v.array[i]+19-dt*15)%19;
+        v.array[i+3]=v.array[i]-.55;
+      }
+      v.needsUpdate=true;
+    }
+  }
+}
+function policeStep(x,z,dt){
+  if(!career.wanted||insideMall){
+    if(patrol)patrol.visible=false;
+    trail.length=0;
+    return;
+  }
+  if(!patrol){
+    patrol=makeCar(2,1);
+    patrol.visible=false;
+    scene.add(patrol);
+    for(const sign of [-1,1]){
+      const lamp=new THREE.Mesh(new THREE.BoxGeometry(.52,.17,.27),new THREE.MeshBasicMaterial({color:sign<0?0xff103f:0x308aff}));
+      lamp.position.set(sign*.28,1.85,0);
+      lamp.name=sign<0?'redBar':'blueBar';
+      patrol.add(lamp);
+    }
+    const badge=makeLabel('POLICE','#c8e9ff');
+    badge.position.y=2.6;badge.scale.set(3,.65,1);patrol.add(badge);
+  }
+  const pos=patrol.position, y=mode==='car'?car.level:P.level;
+  if(!patrol.visible){
+    const h=mode==='car'?car.h:yaw+PI;
+    const r=nearestRoad(x-35*Math.sin(h),z-35*Math.cos(h),30,true);
+    pos.set(r?.x??x-35*Math.sin(h),0,r?.z??z-35*Math.cos(h));
+    patrol.visible=true;
+  }
+  const last=trail.at(-1);
+  if(!last||Math.hypot(x-last.x,z-last.z)>2)trail.push({x,z,y});
+  const aim=trail[0],dx=aim.x-pos.x,dz=aim.z-pos.z,d=Math.hypot(dx,dz);
+  const step=Math.min(d,(7+career.wanted*2)*dt);
+  if(d>.01){
+    patrol.rotation.y=Math.atan2(dx,dz);
+    pos.x+=dx*step/d;pos.z+=dz*step/d;pos.y+=(aim.y-pos.y)*step/d;
+  }
+  if(d<=step+.1)trail.shift();
+  patrol.getObjectByName('redBar').visible=career.seconds% .4<.2;
+  patrol.getObjectByName('blueBar').visible=!patrol.getObjectByName('redBar').visible;
+  const message=pursuit(career,dt,Math.hypot(pos.x-x,pos.z-z,pos.y-y));
+  if(message){toast(message);storeGame();}
+}
+function statusCity(){
+  const t=Math.floor(career.clock*60);
+  const time=[Math.floor(t/60),t%60].map(n=>String(n).padStart(2,'0')).join(':');
+  const wanted=career.wanted?' · '+'★'.repeat(career.wanted)+' '+Math.ceil(career.search)+'s':'';
+  const line=rupees(career.cash)+' · '+time+' · '+conditions+wanted;
+  if($('balance').textContent!==line)$('balance').textContent=line;
+}
+function advanceStory(dt,x,z){
+  cityWeather(dt);
+  policeStep(x,z,dt);
+  career.seconds+=dt;
+  if(career.seconds-lastSave>=10)storeGame();
+  const p=pickups[career.stage],c=chapters[career.stage];
+  if(!p||insideMall||ride)return;
+  const d=Math.hypot(x-p.x,z-p.z);
+  const result=objective(career,dt,d,mode==='car',car.v);
+  if(result==='retry'){
+    toast('Time up · Return to the witness');
+    markStage();storeGame();
+  } else if(result==='next'){
+    const reward=complete(career);
+    markStage();storeGame();
+    toast(c[0]+' · +'+rupees(reward));
+    if(career.stage<TOTAL)openCity();
+  } else if(career.race || c[4]==='hold'){
+    $('task').textContent=c[1]+' · '+Math.ceil(career.race?150-career.race:5-career.hold)+'s';
+  }
+}
+function refreshPanel(){
+  const c=chapters[career.stage];
+  $('brief').textContent=c?c[0]:'Case closed';
+  $('plot').textContent=c?c[6]+' '+c[1]+'. Reward '+rupees(c[5]):'The courier is safe. Explore Ranchi.';
+  $('wallet').textContent=rupees(career.cash)+'  ·  '+career.owned.length+' owned rides'+(career.home?'  ·  Kutchery home':'');
+  const id=+$('dealer').value;
+  $('buy').textContent=career.owned.includes(id)?'Equip':'Buy · '+rupees(price(id));
+  $('home').textContent=career.home?'Return home · free repair & fuel':'Buy Kutchery safe house · ₹12,000';
+  $('climate').value=career.weather;
+}
+function openCity(){
+  if(!started||panel.open)return;
+  clearInputs();
+  if(document.pointerLockElement)document.exitPointerLock();
+  $('receipt').textContent='';
+  refreshPanel();
+  panel.showModal();
+}
+const price=id=>id>=12?2000:id>=10?18000:6500;
+for(const o of $('garage').options)$('dealer').add(new Option(o.text.split(' · ')[0],o.value));
+$('dealer').onchange=refreshPanel;
+function receipt(msg){$('receipt').textContent=msg;}
+function purchase(cost,apply){
+  if(cost&&!spend(career,cost))return receipt('Insufficient funds');
+  apply();
+  refreshPanel();
+  receipt(storeGame()?'Saved · '+rupees(career.cash):'Save unavailable');
+}
+$('buy').onclick=()=>{
+  if(mode==='car'||ride||insideMall)return receipt('Stand outside on foot to equip a ride.');
+  const id=+$('dealer').value,owned=career.owned.includes(id);
+  purchase(owned?0:price(id),()=>{
+    if(!owned)career.owned.push(id);
+    scene.remove(car.mesh);car.present=false;
+    selectVehicle(id,myColor);
+    $('garage').value=String(id);
+    resetEngine();car.fuel=100;car.empty=false;
+    callCar();net.hello();
+  });
+};
+$('home').onclick=()=>{
+  if(!career.home)return purchase(12000,()=>career.home=true);
+  if(ride||career.wanted||career.race)return receipt('Finish the chase or race first.');
+  purchase(0,()=>{teleport(spawn.x,spawn.z);resetEngine();car.fuel=100;car.empty=false;});
+};
+$('repair').onclick=()=>car.damage?purchase(500,resetEngine):receipt('Engine healthy');
+$('fuelUp').onclick=()=>car.fuel<100?purchase(250,()=>{car.fuel=100;car.empty=false;}):receipt('Tank full');
+$('pauseCity').onclick=openCity;
+$('backCity').onclick=()=>panel.close();
+panel.onclose=clearInputs;
+$('saveCity').onclick=()=>receipt(storeGame()?'Game saved on this browser':'Save failed');
+$('exitCity').onclick=()=>{
+  if(!storeGame()&&!confirm('Unable to save. Exit without saving?'))return;
+  location.reload();
+};
+$('resumeCity').onclick=continueGame;
+loadSlot();
+
+function begin(snapshot=null) {
+  career=snapshot?.state||freshCareer(car.mesh.userData.model);
+  lastSave=career.seconds;
   leaveMall();
   life.reset();
   resetEngine();
@@ -4843,7 +5063,7 @@ function begin() {
   ride = null;
   car.mesh.userData.door.rotation.y = 0;
   started = true;
-  finished = false;
+  finished = career.stage===TOTAL;
   elapsed = 0;
   try {
     localStorage.setItem('rw_name', nameEl.value);
@@ -4862,14 +5082,20 @@ function begin() {
   car.present = false;
   scene.remove(car.mesh);
   P.mesh.visible = true;
+  if(snapshot)restore(snapshot);
   scatterPickups();
   $('start').hidden = true;
   $('win').hidden = true;
   net.hello();
-  toast('Orange marker tak jao · 10 litti dhundho');
+  storeGame();
+  if(!snapshot)openCity();
+  else toast('Progress restored');
 }
-$('play').addEventListener('click', begin);
-$('again').addEventListener('click', begin);
+$('play').addEventListener('click', ()=>{
+  if(saved && !confirm('Replace this profile’s current save with a new story?'))return;
+  begin();
+});
+$('again').addEventListener('click', ()=>$('win').hidden=true);
 
 /* ================= car ================= */
 function nearCar() {
@@ -5072,6 +5298,7 @@ function actEnterExit() {
       return !tmp.hit && !inWater(x,z);
     });
     if(!free) return toast('Door blocked');
+    alertPolice(career);
     selectVehicle(target.model ?? [1,0,8,9,7,3][target.id%6],target.paintIndex ?? [2,0,7,4,1,5][target.id%6]);
     life.cars.splice(life.cars.indexOf(target),1);
     Object.assign(car,{x:target.x,z:target.z,h:target.h,level:target.y,present:true,fuel:100,empty:false,stop:null});
@@ -5370,11 +5597,12 @@ function updateLife(dt, x, z) {
       visitors.push({ x: p.x, z: p.z, y: p.y, h: o.group.rotation.y, v: o.v, walking: !o.m });
     }
     for(const t of life.cars) if(t.pushTime>0 && t.pushSpeed>.1) movePushed(t,dt);
-    life.update(dt, { x, z }, visitors, compact || quality === 'lite');
+    life.update(dt, { x, z }, visitors, compact || quality === 'lite', conditions==='Clear'?1:conditions==='Rain'?.78:.62);
     if(mode==='car' && life.walkers.some(p=>p.down===4 && p.playerHit)){
       car.v=0;
       playHorn();
-      toast('Pedestrian hit · Stop');
+      alertPolice(career,2);
+      toast('Pedestrian hit · Police alerted');
     }
   }
   renderLife?.(life, dt, !!insideMall);
@@ -6309,7 +6537,7 @@ document.addEventListener('visibilitychange', () => {
 function measureFrames(now) {
   const run = benchmarkRun;
   if (!run) return;
-  if (document.hidden || $('controls').open || !$('bigmap').hidden || !$('places').hidden || !$('win').hidden) {
+  if (document.hidden || panel.open || $('controls').open || !$('bigmap').hidden || !$('places').hidden || !$('win').hidden) {
     run.last = null;
     return;
   }
@@ -6343,7 +6571,7 @@ function frame(now) {
     requestAnimationFrame(frame);
     return;
   }
-  if (started && (!$('bigmap').hidden || !$('places').hidden || $('controls').open || !$('win').hidden)) {
+  if (started && (!$('bigmap').hidden || !$('places').hidden || panel.open || $('controls').open || !$('win').hidden)) {
     vehicleAudio.silence();
     requestAnimationFrame(frame);
     return;
@@ -6456,7 +6684,7 @@ function frame(now) {
       P.mesh.position.set(P.x, jumpY + hillLevel(P.x, P.z), P.z);
       tx = P.x;
       tz = P.z;
-      collectAt(P.x, P.z, 2.8);
+
     } else {
       if (heldDrive.has('left') || heldDrive.has('right'))
         ix = Number(heldDrive.has('right')) - Number(heldDrive.has('left'));
@@ -6468,13 +6696,14 @@ function frame(now) {
       });
       tx = car.x;
       tz = car.z;
-      collectAt(car.x, car.z, 4);
+
       if (lookIdle > 1.3 && Math.abs(car.v) > 3) yaw = lerpAngle(yaw, car.h + PI, Math.min(1, dt * 2.4));
       $('spd').textContent = Math.round(Math.abs(car.v) * 3.6);
     }
-    if (!finished && collected >= TOTAL) {
+    advanceStory(dt,tx,tz);
+    if (!finished && career.stage >= TOTAL) {
       finished = true;
-      $('winTxt').textContent = '10 litti chokha, ' + fmt(elapsed) + ' mein. Ranchi tera.';
+      $('winTxt').textContent = 'Ranchi Crime City · '+fmt(elapsed)+' · '+rupees(career.cash);
       setTimeout(function () {
         $('win').hidden = false;
         try {
@@ -6590,10 +6819,11 @@ function frame(now) {
       sendT = 0;
       net.send();
     }
+    statusCity();
     drawMini(tx, tz);
   }
   if (renderer) {
-    skyUpdate(camera);
+    skyUpdate(camera,started?moon.intensity/.77:1);
     renderer.render(scene, camera);
   }
   requestAnimationFrame(frame);
@@ -6683,8 +6913,9 @@ Promise.all([
       $('demo').textContent = 'Building download unavailable · simplified neighbourhoods';
     }
     releaseExtraActors();
-    $('play').disabled = false;
-    $('play').textContent = flat ? 'Start in 2D   →' : 'Enter Ranchi   →';
+    cityLoaded=true;
+    $('play').disabled=$('resumeCity').disabled=$('signin').inert;
+    $('play').textContent='New Story   →';
     $('loader').textContent = m.demo
       ? 'Demo streets loaded'
       : flat
