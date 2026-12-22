@@ -347,11 +347,11 @@ if (require.main === module) (async () => {
       __rw.P.z = k.z;
       window.stepGame(3, false);
     });
-    assert.equal(await a.locator('#cnt').innerText(), '1/8');
+    assert.equal(await a.locator('#cnt').innerText(), '1/11');
     await a.locator('#exitCity').click();
     await a.locator('#resumeCity').click();
     await tick(a, 4);
-    assert.equal(await a.locator('#cnt').innerText(), '1/8');
+    assert.equal(await a.locator('#cnt').innerText(), '1/11');
     console.log('Drive, lights, brake, exit, first chapter and resume OK');
     assert.deepEqual(errors, []);
   } finally {

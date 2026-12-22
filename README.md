@@ -1,4 +1,4 @@
-# Ranchi Open World · Ranchi Crime City
+# Ranchi Open World · Shunya Shahar · शून्य शहर
 
 Street traffic and pedestrian update for Kartik's Ranchi game. Based on the public City Drive 16 snapshot at commit `52b23a9`. The included source runs a local server with multiplayer. The separate HTML build runs in single-player mode.
 
@@ -70,7 +70,7 @@ The map supplies geometry and road widths. The game infers lanes and turns, so o
 - Camera clearance against nearby building footprints, speed-sensitive field of view, touch zoom and independent brake input. Opening the map, places or help stops local motion and releases held inputs.
 - Directional sunlight, sky and haze, road and ground textures, revised vehicle interiors, an adaptive graphics mode and explicit Lite and High modes. Lite skips real-time shadows. When WebGL is unavailable the game switches to a playable 2D map.
 - The server relays the selected vehicle ID independently of colour. It also sends the character, clothing tint, height, steering, brakes and lights. Nearby players can use the same skeletal models. Distant players use simpler geometry.
-- Eight chapters include walking, vehicle stops, a timed drive and escaping a pursuit. Completing the story unlocks free roam.
+- Shunya Shahar has 11 chapters. Race from Ratu Road, solve the Kutchery signal puzzle, recover the receiver and follow the bells at Pahari Mandir. In co-op the leader handles puzzles and chooses the ending. Each ending unlocks free roam. Earlier saves keep their inventory and move to the corresponding chapter. Start a new guest or profile to see the full story.
 
 The designs and handling are illustrative. The scene uses procedural geometry and the four supplied rigs. Some clipping can occur at the doors, on slopes and with different seat heights. Frame rate and texture memory depend on the device. The graphics are still stylized.
 

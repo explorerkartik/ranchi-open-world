@@ -117,3 +117,12 @@ summary::-webkit-details-marker { display: none; }
   #start .subtitle { font-size: 3.4cqi; letter-spacing: .2em; }
   #start summary { min-height: 44px; }
 }
+
+#trial {font-size:16px;line-height:1.6}
+#trial h2 {margin:8px 0;color:#fff4dd}
+#trial output {float:right;color:#ffbb86;font: bold 20px monospace}
+#trial p {white-space:pre-line}
+#trial button {width:100%;margin:4px 0;text-align:left;line-height:1.5}
+#trial button:focus-visible {outline:2px solid #ffbc92}
+#trial [role=status] {display:block;color:#ffbc92;margin:8px 0}
+#cityPanel #trial button:hover {background:#3b4964}

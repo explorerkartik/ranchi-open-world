@@ -17,7 +17,7 @@ function validSave(r) {
     number(c.damage,0,100) && number(c.fuel,0,100) && ['foot','car'].includes(r.mode) &&
     number(r.elapsed) && number(r.yaw,-1e8,1e8) && validModel(r.model) &&
     index(r.paint,7) && index(r.actor,3) && index(r.outfit,3) &&
-    index(s.stage,8) && index(s.cash,1e9) && index(s.wanted,3) &&
+    index(s.stage,s.campaign==="zero"?11:8) && index(s.cash,1e9) && index(s.wanted,3) &&
     number(s.clock,0,24) && weather.includes(s.weather) && number(s.seconds) &&
     number(s.hold) && number(s.race) && number(s.search) && number(s.detained??0) &&
     typeof s.home==='boolean' && Array.isArray(s.owned) && s.owned.length<=16 && s.owned.every(validModel) &&

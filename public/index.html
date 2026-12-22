@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8">
-<title>Ranchi Open World · Ranchi Crime City</title>
+<title>Ranchi Open World · Ranchi · Shunya Shahar</title>
 <!-- Character assets generated using HumanForge and CC0 MakeHuman / MPFB2 assets. https://github.com/abdulrehman043/humanforge/blob/main/LICENSE.ASSETS.md | GLTFLoader three.js r128 MIT -->
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link rel="stylesheet" href="src/base.css">
@@ -16,7 +16,7 @@
   <div class="pill" id="demo" hidden>Ranchi · Demo map</div>
 </div>
 <button aria-label="Open city map" id="mapwrap"><canvas id="map" width="264" height="264"></canvas></button>
-<div class="hud" id="mission"><span id="chapter">Crime City</span><small id="task"></small><small id="balance"></small><b id="cnt">0/8</b><div id="timer">0:00</div><strong id="target" aria-label="Active mission"></strong></div>
+<div class="hud" id="mission"><span id="chapter">Crime City</span><small id="task"></small><small id="balance"></small><b id="cnt">0/11</b><div id="timer">0:00</div><strong id="target" aria-label="Active mission"></strong></div>
 <div class="hud" id="speed"><b id="gear">P</b><span id="spd">0</span><small>km/h</small><small id="tank"></small></div>
 <div class="hud" id="signalHud" hidden style="top:clamp(86px,22%,200px);left:50%;transform:translateX(-50%);background:#0e192bee;border:2px solid;border-radius:9px;padding:7px 10px;font:bold 13px Arial;white-space:nowrap"></div>
 <button hidden class="b" id="pump" style="position:fixed;bottom:26%;left:50%;transform:translateX(-50%);z-index:4;background:#0a5148">Refuel · G</button><button hidden class="b" id="visit" style="position:fixed;bottom:24%;left:50%;transform:translateX(-50%);z-index:4;background:#0a5148">Enter mall · I</button><div class="hud" role="status" id="toast"></div>
@@ -51,7 +51,7 @@
         <path fill="#0b101c" d="M0 48h14V37h11v21h12V46h13v15h12V40h14v-7h4V17h2v16h4v26h12V47h20v15h14V36h26v18h9V44h9v15h22q18-3 31-12l19-5v-9h5l5-9 4 9h3V22l5-12 5 12v11h3l4-7 4 7h4v11l23 9v-9h14v11h9V39h14v33H0Z"/>
         <path d="M260 16V4l10 3-10 2M137 42h14m-14 5h14m-14 5h8M68 46h4m-4 5h4M103 52h9" stroke="#ffaf69" fill="#ff824f"/>
       </svg><h1>RAN<em>CHI</em></h1>
-    <div class="subtitle">CRIME CITY</div></div>
+    <div class="subtitle">शून्य शहर</div></div>
     <p class="location">Kutchery Chowk &nbsp;·&nbsp; Jharkhand</p>
 
     <div id="recoveryKey" hidden>Save this private recovery code now. It is shown once.<code id="recoveryText"></code></div>
@@ -106,6 +106,7 @@
   </div>
 </div>
 <dialog id="cityPanel">
+  <section id="trial" hidden></section><div id="cityMenu">
   <div class="eyebrow">JH 01 &nbsp; / &nbsp; PAUSED</div>
   <h2 id="brief"></h2><p id="plot"></p><p id="wallet"></p>
   <div class="actions"><button id="backCity">Resume</button><button id="saveCity">Save Game</button><button id="exitCity">Save &amp; Exit</button></div>
@@ -125,11 +126,12 @@
   <label>Weather <select id="climate"><option>Auto</option><option>Clear</option><option>Rain</option><option>Fog</option></select></label>
   <button id="timeSkip">Advance 6 hours</button>
   <p><span id="syncStatus" role="status">Local save</span> · Autosave every 10 seconds. Exit returns to the title screen.</p>
+  </div>
 </dialog>
 <div class="card" id="win" hidden>
   <div class="box">
     <div class="tag">Mission complete</div>
-    <h1>CASE <em>CLOSED</em></h1>
+    <h1>शून्य <em>शहर</em></h1>
     <p id="winTxt"></p>
     <button class="go" id="again" type="button">Free roam</button>
   </div>

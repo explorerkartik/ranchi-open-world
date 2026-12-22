@@ -1,24 +1,37 @@
 // Local profiles use browser storage. Online slots use the separate cloud API.
 // No login credentials or wallet data go over the multiplayer socket.
 export const chapters = [
-  ['Dead Drop', 'Meet the informant on foot', 1620,-3800,'foot',1500,
-    'A courier has vanished. An anonymous caller left a recording near Kutchery.'],
-  ['False Plates', 'Stop a vehicle at Shaheed Chowk',1401,-2964,'stop',3000,
-    'The recording identifies a cloned number plate. Collect the camera footage.'],
-  ['The Witness', 'Reach Albert Ekka on foot',1576,-2870,'foot',2500,
-    'The camera caught a witness. Leave your vehicle and make contact.'],
-  ['Against Time', 'Drive to Plaza in 150 seconds',2227,-3000,'race',6000,
-    'The courier is alive. Reach the relay before the signal goes silent. Get in a vehicle to start the clock.'],
-  ['Radio Silence', 'Hold position for 5s on foot',2307,-3584,'hold',4000,
-    'A second transmission points to East Jail Road. Stay near the marker to trace it.'],
-  ['Extraction', 'Stop near Kantatoli to pick up the courier',3626,-2248,'stop',6000,
-    'The courier has the original ledger. Stop at the rendezvous to get them out.'],
-  ['Wrong Car', 'Lose the patrol and drive to Morabadi',1863,-5172,'escape',9000,
-    'The cloned plate triggered an alert. Keep moving until the search ends.'],
-  ['First Light', 'Deliver the ledger on foot at Kutchery',1595,-3861,'foot',12000,
-    'The ledger clears the courier. Hand it to the reporter and expose the forgery.']
+  ['Last delivery','Kutchery · Deliver on foot',1620,-3800,'foot',1500,
+    'राँची • शाम की आखिरी डिलीवरी। तुम्हारे दोस्त और मैकेनिक कबीर ने एक बंद लिफाफा भेजा है। लेने वाले ने तुम्हारी गाड़ी का नंबर नाम की जगह लिखा है।'],
+  ['Night shift','Shaheed Chowk · Stop your car',1401,-2964,'stop',3000,
+    'अंदर आज रात की रेस का पास है। पीछे तुम्हारी जीत का समय पहले से छपा है। कबीर को उसकी गैराज के बाहर गाड़ी दिखाओ। C से गाड़ी बुलाओ और F से बैठो।'],
+  ['Starting grid','Ratu Road · Meet Mira on foot',-710,-4150,'foot',2500,
+    'कबीर को गाड़ी के नीचे एक ट्रांसमीटर मिला। स्ट्रीमर मीरा ने ऐसे ही तीन ड्राइवरों की आखिरी रेस रिकॉर्ड की थी। आज वो तुम्हें लाइव ट्रैक करेगी।'],
+  ['Midnight run','Drive to Kutchery in 150s',1595,-3861,'race',6000,
+    'इंजन चालू होते ही घड़ी चलेगी। मीरा की आवाज़ आती है, “तुम्हारे आगे जो गाड़ी है, उसमें ड्राइवर कहाँ है?” कचहरी की फिनिश लाइन पार करो।'],
+  ['Zero signal','Kutchery · Hold on foot for 5s',1620,-3800,'hold',4000,
+    'शहर खाली है। हर स्क्रीन पर एक ही बात है। “घर जाना है तो खेल जीतो।” ट्रैफिक अफसर आशा, मीरा और कबीर अलग सिग्नल पर फँसे हैं। चौथा खिलाड़ी नील तुम्हें अकेले निकलने को कहता है। रेडियो जोड़ो।'],
+  ['Ghost convoy','Radium Road · Stop beside convoy',1560,-4200,'stop',4500,
+    'चारों बच गए। आशा ने कचहरी हाउस की चाबी दी है। खाली सड़कों पर एक काफिला रुका है। उसकी पिछली गाड़ी से घंटियों का रिसीवर उठाओ।'],
+  ['Echo path','Pahari Mandir · Reach on foot',201.7,-3605.5,'foot',5500,
+    'रिसीवर में कैमरों की फीड है। पहाड़ी मंदिर की चढ़ाई पर अँधेरा है। हर मोड़ पर घंटी सुनकर रास्ता चुनो। गलत रास्ते का समय पूरी टीम चुकाएगी।'],
+  ['Blind spot','East Jail Road · Copy on foot, 5s',2307,-3584,'hold',6000,
+    'घंटी थमी तो कबीर गायब था। मीरा की रिकॉर्डिंग में नील उसे एक वैन में बिठा रहा है। कैमरा रूम के बाहर खड़े रहकर वैन की फाइल कॉपी करो।'],
+  ['Passenger zero','Kantatoli · Stop for Kabir',3626,-2248,'stop',6000,
+    'फाइल में तुम्हारा नाम है और कीमत भी। नील पिछले साल जीता था। उसकी रिहाई की शर्त है कि वो अपनी जगह किसी नए ड्राइवर को लाए। वैन से कबीर को निकालो।'],
+  ['Hot plates','Lose patrol · Drive to Morabadi',1863,-5172,'escape',9000,
+    'कबीर ने ट्रांसमीटर खोल दिया। रेस चलाने वाला गिरोह ही सिग्नल और CCTV से खेल चला रहा है। डर, लालच और वफादारी के स्कोर पर भर्ती होती है। गश्ती गाड़ी से दूरी बनाओ।'],
+  ['The offer','Kutchery · Enter core on foot',1595,-3861,'foot',12000,
+    'नील ने अपना पास भेजा है। “मैंने भी सोचा था कि अंदर जाकर खेल रोक दूँगा।” मीरा लाइव है। कबीर ने बाहर का दरवाजा खोल दिया है। कंट्रोल रूम में एक ही आदेश भेज सकते हो।']
 ];
-export const fresh = model => ({stage:0,cash:5000,owned:[model],home:false,seconds:0,
+export function migrateStory(s){
+  if(s.campaign==='zero')return s;
+  // Preserve prior completion, inventory and pursuit progress.
+  s.stage=[0,1,2,3,4,8,9,10,11][s.stage];
+  s.campaign='zero';
+  return s;
+}
+export const fresh = model => ({campaign:'zero',stage:0,cash:5000,owned:[model],home:false,seconds:0,
   wanted:0,search:0,race:0,weather:'Auto',clock:8,hold:0});
 export function spend(s, price) {
   if (!Number.isSafeInteger(price) || price <= 0 || price > s.cash) return false;
@@ -29,6 +42,10 @@ export function complete(s) {
   const chapter=chapters[s.stage];
   if (!chapter) return 0;
   s.stage++;
+  if(s.stage===3)s.clock=23;
+  if(s.stage===4)s.clock=0;
+  if(s.stage===5)s.home=true;
+  if(s.stage===chapters.length)s.clock=6;
   s.hold=s.race=0;
   const payout=s.retry?0:chapter[5];
   s.retry=false;

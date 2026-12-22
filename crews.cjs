@@ -38,7 +38,7 @@ function traffic(data){
   }
   return valid(cars,12)&&valid(walkers,22)?data:null;
 }
-const validStage=n=>Number.isInteger(n)&&n>=0&&n<=8;
+const validStage=n=>Number.isInteger(n)&&n>=0&&n<=11;
 function receive(ws,m){
   const id=ws.playerId;
   const error=notice=>send(ws,{t:'crewError',notice});
@@ -71,7 +71,7 @@ function receive(ws,m){
   const pose=p=>Array.isArray(p)&&p.length===4&&p.every(v=>Number.isFinite(v)&&Math.abs(v)<60000)?p:null;
   group.sent=now;
   group.stage=m.stage;
-  group.world={t:'world',traffic:traffic(m.traffic),stage:m.stage,clock:n(m.clock,24),seconds:n(m.seconds,1e9),
+  group.world={t:'world',ending:['rule','expose','free'].includes(m.ending)?m.ending:null,traffic:traffic(m.traffic),stage:m.stage,clock:n(m.clock,24),seconds:n(m.seconds,1e9),
     weather:['Clear','Rain','Fog'].includes(m.weather)?m.weather:'Clear',
     wanted:Math.floor(n(m.wanted,3)),search:n(m.search,30),race:n(m.race,150),
     hold:n(m.hold,6),car:pose(m.car),block:pose(m.block)};

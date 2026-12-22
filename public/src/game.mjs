@@ -2,7 +2,8 @@ import { crewTraffic, streetPacket } from './crew-traffic.mjs';
 import { furnishHome } from './home.mjs';
 import { venues, buildVenue, venueContact } from './venues.mjs';
 import { signIn } from './cloud.mjs';
-import { chapters, fresh as freshCareer, objective, complete, spend, unlock, forecast, alertPolice, pursuit } from './career.mjs';
+import { trials, showTrial, endings } from './shunya.mjs';
+import { migrateStory, chapters, fresh as freshCareer, objective, complete, spend, unlock, forecast, alertPolice, pursuit } from './career.mjs';
 import { bridgeJoins, splitDeck, upperRise, joinDeckEdges } from './bridge-layout.mjs';
 import { clearApproaches, alignMedians } from './median-layout.mjs';
 import { ratuShops, deshpran, freshWay, deshpranWay, shaniWay } from './ratu-shops.mjs';
@@ -4859,6 +4860,7 @@ function loadSlot() {
   saved=null;
   try {
     saved=cloudAccount ? cloudAccount.snapshot : JSON.parse(localStorage.getItem(slot));
+    if(saved?.state && Number.isInteger(saved.state.stage))migrateStory(saved.state);
     if(saved && (saved.version!==1 || !Array.isArray(saved.state?.owned) || !saved.car ||
       !Number.isInteger(saved.state.stage) || saved.state.stage<0 || saved.state.stage>TOTAL ||
       !Number.isFinite(saved.state.cash) || !Number.isFinite(saved.player?.x) ||
@@ -4868,7 +4870,7 @@ function loadSlot() {
   $('profileInfo').textContent=storageError?'Save unavailable · Check browser storage':
     (slot==='rcc.guest'?'Guest':nameEl.value)+(cloudAccount?' · Online':' · This browser only')+(saved?' · '+new Date(saved.date).toLocaleString():'');
   $('resumeCity').hidden=!saved;
-  $('resumeCity').textContent=saved?'Continue · '+saved.state.stage+'/8 · '+rupees(saved.state.cash):'Continue';
+  $('resumeCity').textContent=saved?'Continue · '+saved.state.stage+'/'+TOTAL+' · '+rupees(saved.state.cash):'Continue';
   $('signin').hidden=slot!=='rcc.guest';
   $('profiles').hidden = $('signin').hidden;
   if ($('profiles').hidden) $('profiles').open = false;
@@ -4879,7 +4881,7 @@ function loadSlot() {
     const copy=JSON.parse(localStorage.getItem('rcc.backup'));
     if(copy?.state){
       $('resumeBackup').hidden=false;
-      $('resumeBackup').textContent='Open offline copy · '+copy.state.stage+'/8 · '+new Date(copy.date).toLocaleDateString();
+      $('resumeBackup').textContent='Open offline copy · '+migrateStory(copy.state).stage+'/'+TOTAL+' · '+new Date(copy.date).toLocaleDateString();
     }
   }catch{}
   $('logout').hidden=!$('signin').hidden;
@@ -4976,13 +4978,31 @@ function restore(s){
   if(s.mode==='car'&&car.present){mode='car';camDist=7.8;}
   P.mesh.position.set(P.x,0,P.z);
 }
+function endingText(){
+  return endings[career.ending] || 'Free roam · Explore Ranchi';
+}
+const convoy=new THREE.Group();
+scene.add(convoy);
 function markStage(){
+  convoy.visible=career.stage===5;
+  if(convoy.visible){
+    const spot=pickups[5],road=nearestRoad(spot.x,spot.z,30,true);
+    if(!convoy.children.length){
+      for(let i=0;i<3;i++){
+        const van=makeCar(2,5);
+        van.position.set(3,0,6*i);
+        convoy.add(van);
+      }
+    }
+    convoy.position.set(spot.x,0,spot.z);
+    convoy.rotation.y=road?Math.atan2(road.hx,road.hz):0;
+  }
   pickups.forEach((p,i)=>{
     p.got=i!==career.stage;
     p.g.visible=!p.got;
   });
   const c=chapters[career.stage];
-  $('chapter').textContent=c?c[0]:'Case closed';
+  $('chapter').textContent=c?c[0]:'शून्य शहर';
   $('cnt').textContent=career.stage+'/'+TOTAL;
   $('task').textContent=c?c[1]:'Free roam';
 }
@@ -5029,10 +5049,13 @@ function crewMessage(m){
   if(!following()||m.t!=='world')return;
   shared=m;lastWorld=performance.now();
   const changed=m.stage!==career.stage;
-  if(m.stage===career.stage+1)complete(career);
+  if(m.stage===career.stage+1){
+    if(m.stage===TOTAL)career.ending=m.ending;
+    complete(career);
+  }
   else if(m.stage===2 && career.stage===3){career.stage=2;career.retry=true}
   Object.assign(career,{clock:m.clock,wanted:m.wanted,search:m.search,hold:m.hold,race:m.race});
-  if(changed){markStage();storeGame();refreshPanel();toast('Crew · '+(chapters[career.stage]?.[0]||'Case closed'))}
+  if(changed){markStage();storeGame();refreshPanel();toast('Crew · '+(chapters[career.stage]?.[0]||'शून्य शहर'))}
 }
 function pose(mesh){
   return mesh?.visible?[mesh.position.x,mesh.position.y,mesh.position.z,mesh.rotation.y]:null;
@@ -5040,7 +5063,7 @@ function pose(mesh){
 function publishWorld(){
   if(!leader||following())return;
   const {stage,clock,seconds,wanted,search,race,hold}=career;
-  net.sendObject({t:'world',stage,clock,seconds,weather:conditions,wanted,search,race,hold,
+  net.sendObject({t:'world',stage,clock,seconds,ending:career.ending,weather:conditions,wanted,search,race,hold,
     traffic:crewIds.length>1&&!insideMall?streetPacket(life,mode==='car'?car:P):null,
     car:pose(patrol),block:pose(barricade)});
 }
@@ -5230,6 +5253,29 @@ function statusCity(){
   const line=(leader?'Crew '+crewIds.length+' · ':'')+rupees(career.cash)+' · '+time+' · '+conditions+wanted;
   if($('balance').textContent!==line)$('balance').textContent=line;
 }
+function finishChapter(ending){
+  const c=chapters[career.stage];
+  if(ending)career.ending=ending;
+  const reward=complete(career);
+  markStage();storeGame();publishWorld();
+  toast(c[0]+' · +'+rupees(reward));
+  if(career.stage<TOTAL)openCity();
+}
+panel.oncancel=e=>{if(!$('trial').hidden)e.preventDefault()};
+function playTrial(){
+  clearInputs();
+  if(document.pointerLockElement)document.exitPointerLock();
+  $('cityMenu').hidden=true;
+  $('trial').hidden=false;
+  showTrial($('trial'),career.stage,ending=>{
+    panel.close();
+    $('trial').hidden=true;
+    $('cityMenu').hidden=false;
+    finishChapter(ending);
+  });
+  panel.showModal();
+  panel.scrollTop=0;
+}
 function advanceStory(dt,x,z){
   cityWeather(dt);
   policeStep(x,z,dt);
@@ -5239,21 +5285,19 @@ function advanceStory(dt,x,z){
   if(!p||insideMall||ride||following())return;
   const result=teamObjective(dt,p,x,z);
   if(result==='retry'){
-    toast('Time up · Return to the witness');
+    toast('Time up · Return to Mira');
     markStage();storeGame();publishWorld();
   } else if(result==='next'){
-    const reward=complete(career);
-    markStage();storeGame();publishWorld();
-    toast(c[0]+' · +'+rupees(reward));
-    if(career.stage<TOTAL)openCity();
+    if(trials[career.stage])playTrial();
+    else finishChapter();
   } else if(career.race || c[4]==='hold'){
     $('task').textContent=c[1]+' · '+Math.ceil(career.race?150-career.race:5-career.hold)+'s';
   }
 }
 function refreshPanel(){
   const c=chapters[career.stage];
-  $('brief').textContent=c?c[0]:'Case closed';
-  $('plot').textContent=c?c[6]+' '+c[1]+'. Reward '+rupees(c[5]):'The courier is safe. Explore Ranchi.';
+  $('brief').textContent=c?c[0]:'शून्य शहर';
+  $('plot').textContent=c?c[6]+' '+c[1]+'. Reward '+rupees(c[5]):endingText();
   $('wallet').textContent=rupees(career.cash)+'  ·  '+career.owned.length+' rides · '+venues.filter(v=>v.cost&&owns(v)).length+' homes';
   const id=+$('dealer').value;
   $('buy').textContent=career.owned.includes(id)?'Equip':'Buy · '+rupees(price(id));
@@ -5269,6 +5313,7 @@ function openCity(){
   $('receipt').textContent='';
   refreshPanel();
   panel.showModal();
+  panel.scrollTop=0;
 }
 const price=id=>id>=12?2000:id>=10?18000:6500;
 const owns=v=>career.homes?.includes(v.id)||(v.id===0&&career.home);
@@ -5915,6 +5960,11 @@ const trafficRings = [];
 const life = createStreetLife({ getRoads: localRoads, squares: trafficRings, clear: walkClear, random: mulberry(27) });
 const renderLife = flat ? null : createStreetView({ scene, makeCar, releaseVehicle, makeHuman, swing, shadow });
 function updateLife(dt, x, z) {
+  if(career.stage>=4 && career.stage<TOTAL){
+    if(life.cars.length||life.walkers.length)life.reset();
+    renderLife?.(life,dt,true);
+    return;
+  }
   const traffic=following() && performance.now()-lastWorld<1500 && shared?.traffic;
   if (!insideMall && !mirrorTraffic(life,traffic,dt,x,z)) {
     const visitors = [];
@@ -7053,7 +7103,7 @@ function frame(now) {
     advanceStory(dt,tx,tz);
     if (!finished && career.stage >= TOTAL) {
       finished = true;
-      $('winTxt').textContent = 'Ranchi Crime City · '+fmt(elapsed)+' · '+rupees(career.cash);
+      $('winTxt').textContent = endingText()+' · '+fmt(elapsed)+' · '+rupees(career.cash);
       setTimeout(function () {
         $('win').hidden = false;
         try {

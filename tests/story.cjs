@@ -82,24 +82,37 @@ async function join(p){
       return false;
     });
     assert.ok(blocked,'Roadblock collision and deck clearance');
-    for(let i=1;i<8;i++){
-      if(i===6){
+    for(let i=1;i<11;i++){
+      if(i===9){
         await a.evaluate(()=>{__rw.car.x+=1000;__rw.car.z+=1000});
         await tick(a,750);
         assert.equal(await a.evaluate(()=>__rw.story.wanted),0);
       }
-      await a.evaluate(driving=>__rw.arrive(driving),[1,3,5,6].includes(i));
-      await tick(a,i===4?170:4);
+      await a.evaluate(driving=>__rw.arrive(driving),[1,3,5,8,9].includes(i));
+      await tick(a,[4,7].includes(i)?170:4);
+      const choose=label=>a.locator('#trial button').filter({hasText:label}).click();
+      if(i===4){
+        await choose('शुरू');
+        await choose('लाल');
+        assert.match(await a.innerText('#trial'),/10 सेकंड/);
+        await choose('हरा');
+      }
+      if(i===6)for(const label of ['शुरू','दाएँ','बाएँ','सीधे'])await choose(label);
+      if(i===10){
+        await choose('सबूत');
+        await tick(a,2);
+        assert.equal(await a.evaluate(()=>__rw.story.ending),'expose');
+      }
       const story=await a.evaluate(()=>__rw.story);
       console.log('Chapter',i+1,story.stage,story.cash);
       assert.equal(story.stage,i+1);
-      if(i<7)await a.click('#backCity');
+      if(i<10)await a.click('#backCity');
     }
     await a.click('#again');
     await a.click('#pauseCity');
     for(const id of ['0','2','3','1']){
       await a.selectOption('#property',id);
-      await a.click('#home');
+      if(id!=='0')await a.click('#home');
       await a.click('#home');
       await tick(a,4);
       const pos=()=>a.evaluate(()=>[__rw.P.x,__rw.P.z]);
@@ -131,16 +144,16 @@ async function join(p){
     if(cloud){
       await a.click('#localCopy summary');
       await a.click('#copyGame');
-      assert.equal(await a.evaluate(()=>JSON.parse(localStorage.getItem('rcc.backup')).state.stage),8);
+      assert.equal(await a.evaluate(()=>JSON.parse(localStorage.getItem('rcc.backup')).state.stage),11);
       const c=await game(browser,false,true,prepare);
       await login(c,false);
       await c.click('#resumeCity');
       await tick(c,3);
       const s=await c.evaluate(()=>__rw.story);
-      assert.equal(s.stage,8);assert.ok(s.homes.includes(1));assert.ok(s.owned.includes(12));
+      assert.equal(s.stage,11);assert.ok(s.homes.includes(1));assert.ok(s.owned.includes(12));
       console.log('Cross-browser Continue OK');
     }
     assert.deepEqual(errors,[]);
-    console.log('8 chapters, property, showroom and save OK');
+    console.log('11 chapters, property, showroom and save OK');
   }finally{await browser.close()}
 })();

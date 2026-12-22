@@ -381,12 +381,12 @@ test('Crime City route requires the correct actions, gives one payout and ends i
     assert.equal(complete(s),c[5]);
   }
   assert.equal(complete(s),0);
-  assert.equal(s.stage,8);
+  assert.equal(s.stage,11);
   assert.ok(spend(s,12000));
   assert.equal(spend(s,s.cash+1),false);
   assert.equal(spend(s,-1),false);
 });
-test('Race timeout returns to witness without a second payment',()=>{
+test('Race timeout returns to Mira without a second payment',()=>{
   const s=fresh(1);s.stage=3;
   assert.equal(objective(s,151,30,true,15),'retry');
   assert.equal(s.stage,2);assert.equal(complete(s),0);
@@ -446,4 +446,27 @@ test('Only the leader publishes nearby traffic, malformed slot numbers are dropp
   assert.deepEqual(member.last.traffic,packet.traffic);
   crews.leave(host);
   assert.equal(member.crew,null);
+});
+
+import { migrateStory } from '../public/src/career.mjs';
+import { trials, endings } from '../public/src/shunya.mjs';
+test('Shunya saves preserve legacy progress and never migrate twice',()=>{
+  for(const [stage,expected] of [0,1,2,3,4,8,9,10,11].entries()){
+    const s={stage,cash:2700,owned:[1,6]};
+    migrateStory(s);migrateStory(s);
+    assert.equal(s.stage,expected);
+    assert.equal(s.cash,2700);
+    assert.deepEqual(s.owned,[1,6]);
+  }
+});
+test('Midnight, safe house and dawn line up with the trials',()=>{
+  const s=fresh(1);
+  for(let stage=0;stage<11;stage++){
+    complete(s);
+    if(s.stage===4)assert.equal(s.clock,0);
+    if(s.stage===5)assert.equal(s.home,true);
+  }
+  assert.equal(s.clock,6);
+  assert.deepEqual(trials[10].keys,Object.keys(endings));
+  assert.equal(new Set(Object.values(endings)).size,3);
 });
