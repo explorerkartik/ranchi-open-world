@@ -84,7 +84,7 @@ async function game(browser, mobile = false, flat = false, preparePage) {
   await p.waitForFunction(() => window.__rw, null, { timeout: 60000, polling: 100 });
   if (!flat) {
     assert.equal(await p.evaluate(() => !!window.testWrapped), true);
-    await p.waitForFunction(() => __rw.actors.filter(Boolean).length === 4, null, {
+    await p.waitForFunction(() => navigator.deviceMemory<=4 ? !!__rw.actors[__rw.current] : __rw.actors.filter(Boolean).length === 4, null, {
       timeout: 60000,
       polling: 100
     });

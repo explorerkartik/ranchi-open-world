@@ -403,3 +403,47 @@ test('Auto weather and daylight follow independent clocks',()=>{
   s.clock=12;s.weather='Fog';
   assert.deepEqual(forecast(s),{daylight:1,weather:'Fog'});
 });
+
+test('Crew traffic keeps actor identity and falls back to local simulation outside range or on timeout',async()=>{
+  const {crewTraffic,streetPacket}=await import('../public/src/crew-traffic.mjs');
+  const source={cars:[{id:8,x:1,y:0,z:0,h:3.14,v:3,brake:true,slot:2}],
+    walkers:[{id:9,x:2,z:1,v:1,h:0,walking:true,side:5,lane:{road:{cls:1,width:8}}}]};
+  const life={cars:[],walkers:[],reset(){this.cars.length=this.walkers.length=0}};
+  const mirror=crewTraffic();
+  const update=(x=0)=>mirror(life,streetPacket(source,{x:0,z:0}),.05,x,0);
+  assert.equal(update(),true);
+  const car=life.cars[0];
+  assert.equal(car.slot,2);
+  assert.equal(car.brake,true);
+  assert.equal(life.walkers[0].y,.16);
+  Object.assign(source.cars[0],{x:2,h:-3.14});
+  update(100);
+  assert.equal(life.cars[0],car);
+  assert.ok(car.x>1&&car.x<2&&car.h>3);
+  source.walkers.length=0;
+  update();
+  assert.equal(life.walkers.length,0);
+  assert.equal(update(120),false);
+  assert.equal(life.cars.length,0);
+  assert.equal(update(),true);
+  assert.equal(mirror(life,null,.05,0,0),false);
+  assert.equal(life.cars.length,0);
+});
+
+test('Only the leader publishes nearby traffic, malformed slot numbers are dropped',async()=>{
+  const {default:crews}=await import('../crews.cjs');
+  const socket=playerId=>({playerId,readyState:1,bufferedAmount:0,send(raw){this.last=JSON.parse(raw)}});
+  const host=socket(100),member=socket(101);
+  for(const ws of [host,member])crews.receive(ws,{t:'crew',code:'UNIT01',stage:0});
+  const packet={t:'world',stage:1,traffic:[0,0,[[2,0,0,0,0,0,0,100000]],[]]};
+  crews.receive(member,packet);
+  assert.equal(host.last.t,'crew');
+  crews.receive(host,packet);
+  assert.equal(member.last.traffic,null);
+  packet.stage=2;
+  packet.traffic[2][0][7]=0;
+  crews.receive(host,packet);
+  assert.deepEqual(member.last.traffic,packet.traffic);
+  crews.leave(host);
+  assert.equal(member.crew,null);
+});

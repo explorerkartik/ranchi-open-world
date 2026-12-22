@@ -54,13 +54,14 @@ function fmt(s) {
 }
 
 /* ================= renderer ================= */
+const lowMemory=navigator.deviceMemory<=4;
 var cv = $('c');
 var renderer = null,
   flat = null;
 try {
-  renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: !(navigator.deviceMemory<=4) });
+  renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: !lowMemory });
   renderer.setPixelRatio(
-    Math.min(window.devicePixelRatio || 1, matchMedia('(pointer:coarse)').matches ? 1.25 : 1.65)
+    Math.min(window.devicePixelRatio || 1, lowMemory ? .82 : matchMedia('(pointer:coarse)').matches ? 1.25 : 1.65)
   );
 } catch (err) {
   renderer = null;
@@ -2235,8 +2236,22 @@ function loadActor(index) {
     }
   });
 }
+const pendingActors=new Map();
+async function ensureActor(index){
+  if(flat||actors[index])return;
+  if(!pendingActors.has(index)){
+    pendingActors.set(index,loadActor(index).finally(()=>pendingActors.delete(index)));
+  }
+  await pendingActors.get(index);
+}
 function changePerson() {
   if (flat || ride || mode !== 'foot') return;
+  if(lowMemory){
+    const next=(current+1)%4;
+    selectActor(next);
+    net.hello();
+    return toast($('actor').selectedOptions[0].text+' · '+(next+1)+' / 4');
+  }
   let next = [1, 2, 3, 4]
     .map((n) => (current + n) % 4)
     .find((n) => actors[n] && (!actors[current] || n !== current));
@@ -2318,12 +2333,13 @@ async function lightActors() {
   try { portraitLight = generator.fromEquirectangular(tex).texture; }
   finally { generator.dispose(); tex.dispose(); }
 }
-const firstActor = flat ? Promise.resolve() : lightActors().catch(console.warn).then(() => loadActor(0));
+const firstActor = flat ? Promise.resolve() : lightActors().catch(console.warn).then(() => ensureActor(lowMemory?current:0));
 // Let the selected default model and city data use the connection first.
 let releaseExtraActors;
 const cityReady = new Promise(resolve => { releaseExtraActors = resolve; });
 const allActors = Promise.all([firstActor, cityReady]).then(async () => {
   if (flat) return;
+  if(lowMemory)return;
   if (!compact) return Promise.all([1, 2, 3].map(loadActor));
   for (let i = 1; i < 4; i++) {
     await new Promise((r) => setTimeout(r, 350));
@@ -2331,7 +2347,7 @@ const allActors = Promise.all([firstActor, cityReady]).then(async () => {
   }
 });
 allActors.then(() => {
-  if (!flat && !actors[current] && actors.some(Boolean)) {
+  if (!flat && !lowMemory && !actors[current] && actors.some(Boolean)) {
     selectActor(actors.findIndex(Boolean));
     if (started) net.hello();
   }
@@ -5805,6 +5821,10 @@ function updateOthers(dt) {
     if (!g.visible || flat) return;
     const data = o.car.userData;
     // On foot use the full skeleton nearby and the light mesh in the distance.
+    if(lowMemory && distance<25 && !templates[o.actor] && !o.requestedRig){
+      o.requestedRig=true;
+      firstActor.then(()=>ensureActor(o.actor));
+    }
     const full = distance < (compact ? 25 : 52) && templates[o.actor] && (o.m === 0 || data.two);
     if (full && !o.rig) {
       const host = (o.host = new THREE.Group());
@@ -6665,7 +6685,7 @@ const viewAnchor = new THREE.Vector3(),
   nextCamera = new THREE.Vector3();
 function applyQuality(value) {
   if (flat) return;
-  if(value==='auto' && navigator.deviceMemory<=4)value='lite';
+  if(value==='auto' && lowMemory)value='lite';
   quality = value;
   qualityConfig = qualitySettings(value, compact, devicePixelRatio || 1);
   RR = qualityConfig.roads;
@@ -6682,7 +6702,7 @@ function applyQuality(value) {
     }
   }
   scene.fog.far = qualityConfig.far;
-  camera.far = Math.max(1400, scene.fog.far + 20);
+  camera.far = lowMemory && quality==='lite' ? scene.fog.far+20 : 1400;
   camera.updateProjectionMatrix();
   if (started || MAP)
     scene.traverse((n) => {
@@ -6690,18 +6710,20 @@ function applyQuality(value) {
     });
 }
 function tuneResolution(now) {
-  if (!renderer || quality !== 'auto' || !started || document.hidden || !$('bigmap').hidden) return;
+  const adaptiveLite=lowMemory && $('quality').value==='auto';
+  if (!renderer || (quality !== 'auto' && !adaptiveLite) || !started || document.hidden || !$('bigmap').hidden) return;
   const sample = now - last;
   if (sample <= 0) return;
   frameAverage += 0.07 * (Math.min(160, sample) - frameAverage);
   if (now - qualityAt < 2700) return;
   qualityAt = now;
   let r = renderer.getPixelRatio(),
-    target = clamp(r + (frameAverage > 36 ? -0.14 : frameAverage < 19 ? 0.08 : 0), 0.72, qualityConfig.ratio);
+    target = clamp(r + (frameAverage > 36 ? -0.14 : frameAverage < 19 ? 0.08 : 0), adaptiveLite ? .6 : .72, qualityConfig.ratio);
   if (Math.abs(target - r) > 0.04) renderer.setPixelRatio(target);
 }
 function selectActor(index) {
   current = index;
+  if(lowMemory&&!flat)firstActor.then(()=>ensureActor(index));
   $('actor').value = String(index);
   actors.forEach((a, i) => {
     a.wrap.visible = i === index;

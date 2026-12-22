@@ -44,6 +44,7 @@ export function atmosphere(scene, ground, canvasTex, rng) {
   ground.material.map = soil;
   return (camera, brightness=1) => {
     sky.material.uniforms.brightness.value=brightness;
+    sky.scale.setScalar(Math.min(1,camera.far/1120));
     sky.position.copy(camera.position);
     // Offset the moving ground's UV origin to keep the texture in world space.
     soil.offset.set((ground.position.x * 740) / 6000, (-ground.position.z * 740) / 6000);
