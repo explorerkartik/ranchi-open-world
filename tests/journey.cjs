@@ -9,7 +9,7 @@ const assert=require('node:assert/strict');
   const p=await game(browser,false,!!process.env.FLAT,page=>page.route('**/game.mjs*',async route=>{
     const response=await route.fetch();
     const body=(await response.text()).replace('window.__rw = {',`window.__rw = {
-      get keys(){return keys},aim(a){yaw=a},callCar,actEnterExit,collideBoxes,paved,inWater,hitsCheckpoint,
+      get keys(){return keys},aim(a){yaw=a},callCar,actEnterExit,blockVehicle,collideBoxes,paved,inWater,hitsCheckpoint,
       get story(){return career},get cop(){return patrol},get block(){return barricade},`)
       .replace('advanceStory(dt,tx,tz);','advanceStory(dt,tx,tz);if(!flat && !(window.roadTick++%20))updateChunks(tx,tz,4);return;')
       .replace('function teleport(x, z, site) {',"function teleport(x, z, site) {throw Error('Fast travel');");
@@ -65,6 +65,11 @@ const assert=require('node:assert/strict');
           if(!w.paved(x,z)||w.inWater(x,z)||w.hitsCheckpoint(x,z,0,1.3))continue;
           const blocked=(x,z)=>w.collideBoxes(x,z,driving?1.14:.7,tmp,0).hit;
           if(blocked(x,z)||blocked(x-u,z-v))continue;
+          if(!driving && car.present && [.25,.5,.75,1].some(t=>{
+            const X=a.x+unit*u*t,Z=a.z+unit*v*t;
+            const [px,pz]=w.blockVehicle(X,Z,car.x,car.z,car.h,car.mesh);
+            return Math.hypot(px-X,pz-Z)>.001;
+          }))continue;
           nodes.add(k);
           const g=a.g+Math.hypot(u,v)*unit;
           push({x,z,i,j,g,prev:a,f:g+2.4*Math.hypot(goal.x-x,goal.z-z)});
@@ -72,9 +77,9 @@ const assert=require('node:assert/strict');
       }
       throw Error('No route '+[start.x,start.z,goal.x,goal.z]);
     }
-    for(let stage=0;stage<8;stage++){
+    for(let stage=0;stage<11;stage++){
       document.querySelector('#backCity').click();
-      const goal=w.pickups[stage], driving=[1,3,5,6].includes(stage);
+      const goal=w.pickups[stage], driving=[1,3,5,8,9].includes(stage);
       const a=driving?car:P;
       if(driving!==(w.mode==='car')){
         car.v=0;
@@ -86,9 +91,18 @@ const assert=require('node:assert/strict');
       console.log('Journey',stage+1,a.x,a.z,goal.x,goal.z);
       let path=[],stuck=0,replans=0;
       for(let n=0;n<24000&&story.stage===stage;n++){
-        const near=Math.hypot(a.x-goal.x,a.z-goal.z)<(driving?11:6);
-        if(near){
-          w.keys.KeyW=false;car.v=0;step();continue;
+        const near=Math.hypot(a.x-goal.x,a.z-goal.z)<(driving?13:8);
+        if(near||!document.querySelector("#trial").hidden){
+          w.keys.KeyW=false;car.v=0;step();
+          if(!document.querySelector('#trial').hidden){
+            const choices={4:['शुरू','हरा'],6:['शुरू','दाएँ','बाएँ','सीधे'],10:['सबूत']};
+            for(const word of choices[stage]){
+              const button=[...document.querySelectorAll('#trial button')].find(b=>b.textContent.includes(word));
+              if(!button)throw Error('Missing trial option '+word);
+              button.click();
+            }
+          }
+          continue;
         }
         if(!path.length||stuck>24){
           if(stuck>24&&++replans>6)throw Error('Stuck');
@@ -97,7 +111,7 @@ const assert=require('node:assert/strict');
         }
         const b=path[0],h=Math.atan2(b.x-a.x,b.z-a.z);
         const x=a.x,z=a.z;
-        if(driving){car.h=h;car.v=16}
+        if(driving){car.h=h;car.v=stage===3?22:16}
         else {w.keys.KeyW=w.keys.ShiftLeft=true;w.aim(h+Math.PI)}
         step();
         const d=Math.hypot(a.x-x,a.z-z);
@@ -111,9 +125,10 @@ const assert=require('node:assert/strict');
       if(story.stage!==stage+1)throw Error('Chapter '+stage+' stopped '+[a.x,a.z]);
       console.log('Complete',story.stage,story.cash,patrol,barrier);
     }
-    return {patrol,barrier,pathLength};
+    return {patrol,barrier,pathLength,ending:story.ending};
   });
   console.log(result);
+  assert.equal(result.ending,'expose');
   assert.ok(result.patrol&&result.barrier);
   assert.deepEqual(errors,[]);
  }finally{await browser.close()}
