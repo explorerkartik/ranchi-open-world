@@ -9,6 +9,7 @@ const user='QA'+randomBytes(6).toString('hex'), password=randomBytes(24).toStrin
  try{
   async function mobile(create){
    const p=await game(b,true,true);
+   if(await p.locator("#profiles:not([open])").count())await p.tap("#profiles > summary");
    await p.check('#useCloud');
    await p.fill('#account',user);
    await p.fill('#secret',password);
