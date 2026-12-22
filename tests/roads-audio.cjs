@@ -80,7 +80,7 @@ const assert = require('node:assert/strict');
       assert.ok(signs.drawn.filter(t=>t===name.toUpperCase()).length>=4,'missing mall signs for '+name);
     }
     console.log('Checked approach boards and mall signs',signs.featured.length,signs.malls.length);
-    await p.locator('#play').click();await p.evaluate(()=>stepGame(3));
+    await p.locator('#play').click();await p.locator('#backCity').click();await p.evaluate(()=>stepGame(3));
     await p.keyboard.press('c');await p.evaluate(()=>stepGame(3));await p.keyboard.press('f');await p.evaluate(()=>stepGame(180));
     assert.equal(await p.evaluate(()=>__rw.mode),'car');
     await p.waitForTimeout(350);

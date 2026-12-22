@@ -4475,7 +4475,10 @@ function teleport(x, z, site) {
   life.reset();
   car.pedal = car.lean = 0;
   var wet = inWater(x, z);
-  var r = nearestRoad(x, z, wet ? 2400 : 80);
+  // Fast travel resets height to zero. A deck crossing a traffic island
+  // (Rajendra Chowk) is not a usable street at that height.
+  const range = wet ? 2400 : 80;
+  var r = nearestRoad(x, z, range, true) || nearestRoad(x, z, range);
   if (wet && !r) return toast('Water · choose a road');
   if (r && !site) {
     const shift = r.width >= 8 ? Math.min(2.35,r.width/4) : 0;

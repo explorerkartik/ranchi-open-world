@@ -21,6 +21,16 @@ const { game, tick, drive, errors } = require('./browser.cjs');
     await p.locator('#play').click();
     await tick(p, 4);
     await drive(p);
+    // A map pin below the deck must land on the street outside the island.
+    const distance = await p.evaluate(() => {
+      const { car, teleport, updateCar, squares } = __rw;
+      const q = squares.find(s => /Rajendra Chowk/i.test(s.name));
+      teleport(q.x, q.z);
+      const { x, z } = car;
+      for (let i = 0; i < 45; i++) updateCar(1/30, 1, 0, false);
+      return Math.hypot(car.x - x, car.z - z);
+    });
+    assert.ok(distance > 3, 'Rajendra Chowk must have a clear ground departure');
     const results = await p.evaluate(() => {
       const { map, updateCar, car: c, life, teleport } = __rw,
         roads = map().roads;

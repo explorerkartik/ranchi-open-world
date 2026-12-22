@@ -80,6 +80,7 @@ async function game(browser, mobile = false, flat = false, preparePage) {
   }, flat);
   if (preparePage) await preparePage(p);
   await p.goto(url, { timeout: 70000 });
+  if (await p.locator("#config:not([open])").count()) await p.locator("#config > summary").click();
   await p.waitForFunction(() => window.__rw, null, { timeout: 60000, polling: 100 });
   if (!flat) {
     assert.equal(await p.evaluate(() => !!window.testWrapped), true);
@@ -97,6 +98,7 @@ async function shot(p, name) {
   await p.screenshot({ path: process.env.SHOTS + name + '.jpg', quality: 90, timeout: 120000 });
 }
 async function drive(p) {
+  if (await p.locator('#cityPanel[open]').count()) await p.locator('#backCity').click();
   await p.keyboard.press('c');
   await tick(p, 3);
   await p.keyboard.press('f');
@@ -135,8 +137,9 @@ if (require.main === module) (async () => {
     await a.selectOption('#garage', process.env.CAR || '14');
     await shot(a, 'garage');
     await a.locator('#play').click();
+    await a.locator('#backCity').click();
     await tick(a, 4);
-    assert.equal(await a.evaluate(() => new Set(__rw.pickups.map((k) => [k.x, k.z].join())).size), 10);
+    assert.equal(await a.evaluate(() => new Set(__rw.pickups.map((k) => [k.x, k.z].join())).size), 8);
     await a.evaluate(() => {
       const {deck,map}=__rw;
       const path=map().roads.find(r=>r[4]==='Kantatoli Flyover')[2];
@@ -257,6 +260,7 @@ if (require.main === module) (async () => {
       b = await game(browser, true, true);
       await b.selectOption('#garage', '11');
       await b.locator('#play').click();
+      await b.locator('#backCity').click();
       await tick(b, 4);
       await a.waitForFunction(() => [...__rw.others.values()].some((o) => o.car.userData.model === 11), null, {
         polling: 80
@@ -337,17 +341,17 @@ if (require.main === module) (async () => {
       await a.waitForFunction(() => __rw.others.size === 0, null, { polling: 80 });
     }
     await a.evaluate(() => {
-      for (const k of __rw.pickups) {
-        __rw.P.x = k.x;
-        __rw.P.z = k.z;
-        window.stepGame(1, false);
-      }
+      const k = __rw.pickups[0];
+      __rw.P.x = k.x;
+      __rw.P.z = k.z;
+      window.stepGame(3, false);
     });
-    assert.equal(await a.locator('#cnt').innerText(), '10/10');
-    await a.locator('#again').click();
+    assert.equal(await a.locator('#cnt').innerText(), '1/8');
+    await a.locator('#exitCity').click();
+    await a.locator('#resumeCity').click();
     await tick(a, 4);
-    assert.equal(await a.locator('#cnt').innerText(), '0/10');
-    console.log('Drive, lights, brake, exit, 10 pickups and restart OK');
+    assert.equal(await a.locator('#cnt').innerText(), '1/8');
+    console.log('Drive, lights, brake, exit, first chapter and resume OK');
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();
