@@ -19,6 +19,7 @@ const prepare=p=>p.route('**/game.mjs*',async route=>{
   await route.fulfill({response,body});
 });
 async function login(p,create){
+  if(await p.locator("#profiles:not([open])").count())await p.click("#profiles > summary");
   await p.check('#useCloud');
   await p.fill('#account',profile);
   await p.fill('#secret','test-profile-only');
