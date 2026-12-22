@@ -32,3 +32,88 @@
 
 #resumeBackup{background:#203b49;color:#aef5db;border:1px solid #47606a;border-radius:8px;padding:10px;width:100%;cursor:pointer}
 #expiry{color:#ffce84;font-size:14px;line-height:1.4}
+
+/* Mega Update 1 — Ranchi at dusk */
+:root {
+  --night: #0b101c;
+  --line: #ffffff21;
+  --sun: #ff9760;
+  --body: system-ui, sans-serif;
+}
+#start {
+  background: linear-gradient(90deg,#070a13eb,transparent 72%);
+  padding: max(16px,env(safe-area-inset-top)) 5vw max(16px,env(safe-area-inset-bottom));
+}
+#start .box, #cityPanel {
+  background: var(--night);
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  box-shadow: 0 22px 65px #03051275;
+  padding: clamp(16px,2vw,28px);
+  font-family: var(--body);
+}
+#start .box { width: min(414px,100%); margin: auto 0; flex: none; }
+#start .eyebrow, #cityPanel .eyebrow { color: #ffbc92; letter-spacing: .22em; }
+.eyebrow i { background: repeating-linear-gradient(90deg,var(--sun) 0 5px,transparent 5px 8px); }
+.wordmark { margin: 14px 0 0; container-type: inline-size; }
+.skyline { display: block; width: 100%; background: linear-gradient(transparent,#723541); }
+#start h1 {
+  display: block; margin: -.04em 0 0; font: 1000 25cqi/.92 Arial,sans-serif;
+  transform: none; letter-spacing: -.035em; text-align: center; color: white;
+}
+#start h1 em { color: var(--sun); }
+#start .subtitle {
+  display: block; margin: 6px 0 0; text-align: center;
+  font: 800 4cqi/1.2 var(--body); letter-spacing: .62em; color: white;
+}
+#start .location { text-align: center; color: #bdc6db; font: 13px var(--body); margin: 12px 0 18px; }
+#start .location:before { border-color: var(--sun); }
+#profileInfo { color: #c6d1e6; font-size: 12px; text-align: center; overflow-wrap: anywhere; }
+#start .go, #cityPanel #backCity {
+  width: 100%; border-radius: 14px; background: linear-gradient(105deg,#ffb563,#ff8063);
+  color: #190e11; min-height: 48px; margin: 0 0 9px; font: 800 16px var(--body);
+}
+#cityPanel #backCity { margin: 0; }
+#start .go:disabled, #start #resumeCity:not([hidden]) ~ #play {
+  background: #20293b; color: #eef3ff;
+}
+#start #play:disabled { color: #abb9d3; }
+#start details, #cityPanel details {
+  background: #151e30; border: 1px solid var(--line); border-radius: 13px;
+  margin: 0 0 8px; padding: 0 14px;
+}
+#start details[open], #cityPanel details[open] { padding-bottom: 14px; }
+#start summary, #cityPanel summary {
+  display: flex; align-items: center; justify-content: space-between;
+  color: #edf3ff; font: 600 14px var(--body); min-height: 46px;
+}
+summary::-webkit-details-marker { display: none; }
+:is(#start,#cityPanel) summary::after { content: '+'; color: var(--sun); font-size: 20px; }
+:is(#start,#cityPanel) details[open] > summary::after { content: '−'; }
+#start input:not([type=checkbox]), #start select, #start #name, #cityPanel select, #crewCode {
+  background: #0a1120; border-color: #ffffff35; border-radius: 10px; font-size: 16px;
+}
+#signin { grid-template-columns: minmax(0,1fr); }
+#signin button, #cityPanel button, #logout { border-radius: 11px; background: #293550; min-height: 44px; }
+#start #guide { min-height: 44px; color: #ced9ee; }
+#start #loader { display: inline; margin-left: 8px; color: #a6b5ce; }
+#mission, #speed, #loc, #menu .b, #hint { background: #0b101ce8; border-color: var(--line); border-radius: 13px; }
+#mission #chapter, #gear { color: #ffb485; }
+#acts #act { background: var(--sun); color: #170d12; border-radius: 14px; }
+@media (hover:hover) {
+  #start button:enabled:hover, #cityPanel button:enabled:hover, #menu .b:hover { filter: brightness(1.14); }
+  #start summary:hover, #cityPanel summary:hover { color: #ffbc92; }
+}
+@media (max-width:709px) and (min-height:551px) {
+  #start { background: linear-gradient(transparent,#050917aa); }
+  #start .box { margin-top: auto; margin-bottom: 0; }
+}
+@media (max-height:570px) {
+  #start { padding: 8px max(12px,env(safe-area-inset-left)); }
+  #start .box { width: min(350px,100%); padding: 12px 16px; }
+  .skyline { display: none; }
+  .wordmark { display: flex; align-items: center; justify-content: space-between; margin: 0; }
+  #start h1 { font-size: 14cqi; }
+  #start .subtitle { font-size: 3.4cqi; letter-spacing: .2em; }
+  #start summary { min-height: 44px; }
+}

@@ -42,10 +42,25 @@
 
 <div class="card" id="start">
   <div class="box">
-    <div class="eyebrow"><i></i> JH 01 &nbsp; / &nbsp; STORY &nbsp; / &nbsp; 01</div>
-    <h1>RAN<em>CHI</em></h1>
-    <div class="subtitle">CRIME CITY</div>
+    <div class="eyebrow"><i></i> JH 01 &nbsp; / &nbsp; OPEN WORLD</div>
+    <div class="wordmark">
+      <svg class="skyline" viewBox="0 0 340 72" aria-hidden="true">
+        <defs><linearGradient id="sunset" x2="0" y2="1"><stop stop-color="#ffdc88"/><stop offset="1" stop-color="#ff6250"/></linearGradient></defs>
+        <circle cx="256" cy="42" r="39" fill="url(#sunset)"/>
+        <path fill="#463144" d="M0 57h28V42h11v8h13V31h16v18h14V38h10v16h25V44h32v12h40l32-12 42-6 42 14h35v20H0Z"/>
+        <path fill="#0b101c" d="M0 48h14V37h11v21h12V46h13v15h12V40h14v-7h4V17h2v16h4v26h12V47h20v15h14V36h26v18h9V44h9v15h22q18-3 31-12l19-5v-9h5l5-9 4 9h3V22l5-12 5 12v11h3l4-7 4 7h4v11l23 9v-9h14v11h9V39h14v33H0Z"/>
+        <path d="M260 16V4l10 3-10 2M137 42h14m-14 5h14m-14 5h8M68 46h4m-4 5h4M103 52h9" stroke="#ffaf69" fill="#ff824f"/>
+      </svg><h1>RAN<em>CHI</em></h1>
+    <div class="subtitle">CRIME CITY</div></div>
     <p class="location">Kutchery Chowk &nbsp;·&nbsp; Jharkhand</p>
+
+    <div id="recoveryKey" hidden>Save this private recovery code now. It is shown once.<code id="recoveryText"></code></div>
+    <div id="profileInfo" role="status">Guest · Progress stays in this browser</div>
+    <button id="resumeBackup" hidden>Open offline copy</button>
+    <button id="logout" hidden>Switch profile</button>
+    <button id="resumeCity" class="go" disabled hidden>Continue</button>
+    <button class="go" id="play" type="button" disabled>Loading Ranchi…</button>
+    <details id="profiles"><summary>Log in or create profile</summary>
     <form id="signin">
     <label id="cloudChoice" hidden><input type="checkbox" id="useCloud"> Online profile · sync across devices</label>
     <div role="status" id="expiry" hidden></div>
@@ -56,11 +71,7 @@
     <label>Enter your name and new password above, then your recovery code<input id="code" autocomplete="off"></label>
     <button id="resetPassword" type="submit">Reset password</button></details>
     </form>
-    <div id="recoveryKey" hidden>Save this private recovery code now. It is shown once.<code id="recoveryText"></code></div>
-    <div id="profileInfo" role="status">Guest · Progress stays in this browser</div>
-    <button id="resumeBackup" hidden>Open offline copy</button>
-    <button id="logout" hidden>Switch profile</button>
-    <button id="resumeCity" class="go" disabled hidden>Continue</button>
+    </details>
     <details id="config"><summary>Garage &amp; character</summary>
     <label class="l" for="garage">Choose your ride</label>
     <select id="garage">
@@ -89,7 +100,7 @@
       <label>Player name<input id="name" maxlength="14" placeholder="Player" autocomplete="off"></label>
       <label id="qualityField">Graphics<select id="quality"><option value="auto">Auto</option><option value="lite">Lite</option><option value="high">High</option></select></label>
     </div>
-    </details><button class="go" id="play" type="button" disabled>Loading Ranchi…</button>
+    </details>
     <button id="guide" class="quiet" type="button">How to play</button>
     <div id="loader" role="status">Loading the city…</div>
   </div>

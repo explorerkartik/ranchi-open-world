@@ -4852,6 +4852,9 @@ $('useCloud').onchange=()=>{
   $('profileType').textContent=$('useCloud').checked?'Online profile':'Local profile';
   $('secret').value=$('code').value='';
 };
+function updateStartAction() {
+  $('play').textContent = slot === 'rcc.guest' && !saved ? 'Play as Guest  →' : 'New Story  →';
+}
 function loadSlot() {
   saved=null;
   try {
@@ -4867,6 +4870,9 @@ function loadSlot() {
   $('resumeCity').hidden=!saved;
   $('resumeCity').textContent=saved?'Continue · '+saved.state.stage+'/8 · '+rupees(saved.state.cash):'Continue';
   $('signin').hidden=slot!=='rcc.guest';
+  $('profiles').hidden = $('signin').hidden;
+  if ($('profiles').hidden) $('profiles').open = false;
+  if (cityLoaded) updateStartAction();
   $('localCopy').hidden=!cloudAccount;
   $('resumeBackup').hidden=true;
   if(slot==='rcc.guest')try{
@@ -7260,7 +7266,7 @@ Promise.all([
     releaseExtraActors();
     cityLoaded=true;
     $('play').disabled=$('resumeCity').disabled=$('signin').inert;
-    $('play').textContent='New Story   →';
+    updateStartAction();
     $('loader').textContent = m.demo
       ? 'Demo streets loaded'
       : flat
