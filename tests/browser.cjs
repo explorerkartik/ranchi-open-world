@@ -337,8 +337,9 @@ if (require.main === module) (async () => {
     await tick(a, 48);
     assert.equal(await a.evaluate(() => __rw.mode), 'foot');
     if (b) {
+      const peerId = await b.evaluate(() => __rw.net.id);
       await b.close();
-      await a.waitForFunction(() => __rw.others.size === 0, null, { polling: 80 });
+      await a.waitForFunction(id => !__rw.others.has(id), peerId, { polling: 80 });
     }
     await a.evaluate(() => {
       const k = __rw.pickups[0];

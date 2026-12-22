@@ -64,8 +64,9 @@ async function join(p){
     await b.waitForFunction(()=>__rw.story.wanted===2,null,{polling:100,timeout:4000});
     await tick(b,2);
     assert.ok(await b.evaluate(()=>__rw.patrol.visible));
+    const peerId = await b.evaluate(() => __rw.net.id);
     await b.close();
-    await a.waitForFunction(()=>!__rw.others.size,null,{polling:80});
+    await a.waitForFunction(id => !__rw.others.has(id), peerId, { polling: 80 });
     console.log('Crew police sync OK');
     const blocked=await a.evaluate(()=>{
       for(const q of __rw.squares)for(const arm of q.arms){
