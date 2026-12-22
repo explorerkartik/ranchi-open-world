@@ -82,6 +82,8 @@ async function game(browser, mobile = false, flat = false, preparePage) {
   await p.goto(url, { timeout: 70000 });
   if (await p.locator("#config:not([open])").count()) await p.locator("#config > summary").click();
   await p.waitForFunction(() => window.__rw, null, { timeout: 60000, polling: 100 });
+  // Multiplayer fixtures must start within the shared traffic radius.
+  if(await p.locator('#startChowk').count())await p.selectOption('#startChowk',{label:'Kutchery Chowk'});
   if (!flat) {
     assert.equal(await p.evaluate(() => !!window.testWrapped), true);
     await p.waitForFunction(() => navigator.deviceMemory<=4 ? !!__rw.actors[__rw.current] : __rw.actors.filter(Boolean).length === 4, null, {
