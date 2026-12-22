@@ -126,3 +126,58 @@ summary::-webkit-details-marker { display: none; }
 #trial button:focus-visible {outline:2px solid #ffbc92}
 #trial [role=status] {display:block;color:#ffbc92;margin:8px 0}
 #cityPanel #trial button:hover {background:#3b4964}
+
+/* Keep the story card centred and dock the in-game menu on the right. */
+#cityPanel[data-view="pause"], #cityPanel[data-view="shop"] {
+  inset: 0 0 0 auto;
+  margin: 0;
+  box-sizing: border-box;
+  width: min(390px, 96vw);
+  height: 100vh;
+  height: 100dvh;
+  max-height: none;
+  border-radius: 20px 0 0 20px;
+  overscroll-behavior: contain;
+  padding-bottom: max(24px,env(safe-area-inset-bottom));
+}
+#cityPanel .pauseActions, #cityPanel #shopView .actions {
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+  gap: 9px;
+}
+#cityPanel #shopView select, #cityPanel #continueStory {
+  width: 100%;
+  min-width: 0;
+}
+#cityPanel #openShop, #cityPanel #continueStory {
+  background: #ffbe85;
+  color: #161929;
+  font-weight: 750;
+}
+#cityPanel #shopView .actions {margin-block: 18px}
+#cityPanel #shopView button {margin: 0}
+#cityPanel #shopView #receipt {color: #9debd5}
+
+#ridePicker {
+  box-sizing:border-box; inset:0; margin:0; width:100vw; height:100dvh;
+  max-width:none; max-height:none; border:0; padding:clamp(12px,3vw,32px);
+  padding-bottom:max(16px,env(safe-area-inset-bottom));
+  color:#fff; font-family:var(--body); background:transparent;
+}
+#ridePicker[open] {display:flex;flex-direction:column}
+#ridePicker::backdrop {background:linear-gradient(#050c1cec,transparent 44%,transparent 63%,#050c1cf5)}
+#ridePicker header,#ridePicker footer {display:flex;align-items:center;justify-content:space-between;gap:12px}
+#ridePicker header {font-size:12px;letter-spacing:.14em;color:#ffcb99}
+#ridePicker .rideTitle {max-width:630px;max-height:24dvh;overflow:auto;text-shadow:0 1px 4px #000}
+#ridePicker h2 {margin:10px 0 4px;font-size:clamp(19px,3vw,32px)}
+#ridePicker p {margin:0;line-height:1.45;font-size:clamp(13px,1.6vw,16px)}
+#ridePicker footer {margin-top:auto;align-items:flex-end}
+#ridePicker label {width:min(55%,360px);font-size:14px;font-weight:bold;text-shadow:0 1px 3px #000}
+#ridePicker button,#ridePicker select {
+  background:#101e32;color:white;border:1px solid #ffffff55;border-radius:12px;
+  font:bold 16px system-ui;min-height:48px;padding:10px 14px;cursor:pointer;
+}
+#ridePicker select {display:block;width:100%;margin-top:6px;text-overflow:ellipsis}
+#ridePicker #rideContinue {color:#0e182a;background:#ffbf85;min-width:min(38%,180px)}
+#ridePicker #rideBack {font-size:14px;min-height:40px}
+@media(max-height:500px){#ridePicker .rideTitle{position:absolute;left:24%;top:8px;width:50%;max-height:20vh}#ridePicker h2{margin:0}}
