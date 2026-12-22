@@ -22,7 +22,10 @@ async function until(check){
         if(m.t==='init')ws.pid=m.id;
         if(m.t==='crew')ws.ids=m.ids;
         if(m.t==='world')ws.world=m;
-        if(m.t==='tick')ws.tick=m.p;
+        if(m.t==='tick'){
+          ws.positions??=new Map();
+          for(const [id,x,z] of m.p)ws.positions.set(id,[x,z]);
+        }
       });
       await new Promise((resolve,reject)=>{ws.once('open',resolve);ws.on('error',reject)});
       ws.post=m=>ws.send(JSON.stringify(m));
@@ -35,6 +38,12 @@ async function until(check){
     console.log('Six concurrent clients joined');
     const traffic=[162000,-380000,[[1,162002,-380000,0,300,500,1,0]],[[2,162100,-380020,16,1200,110,0,0]]];
     for(let i=0;i<6;i++)peers[i].post({t:'st',x:1620+i,z:-3800});
+    const received=(offset)=>peers.every(ws=>peers.every((peer,i)=>
+      ws.positions?.get(peer.pid)?.[0]===1620+i+offset && ws.positions.get(peer.pid)[1]===-3800));
+    await until(()=>received(0));
+    peers.forEach((ws,i)=>ws.post({t:"st",x:1630+i,z:-3800}));
+    await until(()=>received(10));
+    console.log("Six clients received all six positions and movement updates");
     peers[0].post({t:'world',stage:1,wanted:2,weather:'Rain',clock:10,traffic,car:[1622,0,-3800,0],block:[1621,0,-3830,0]});
     await until(()=>peers.slice(1).every(p=>p.world?.stage===1));
     for(const {world} of peers.slice(1)){
