@@ -17,6 +17,7 @@ const assert=require('node:assert/strict');
   console.log('Ready ms',Date.now()-t);
   await p.waitForFunction(()=>__rw.actors[0]);
   assert.equal(await p.evaluate(()=>__rw.actors.filter(Boolean).length),1);
+  await p.selectOption('#startChowk',{label:'Kutchery Chowk'});
   await p.tap('#play');
   await p.tap('#backCity');
   await p.tap('#help');
