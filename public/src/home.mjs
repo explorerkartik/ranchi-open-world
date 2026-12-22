@@ -16,6 +16,16 @@ export function furnishHome(id, box) {
   }
   box(2.3,3.4,.12,oak,0,1.7,10.83);
   box(.15,.15,.2,0xe0aa53,.84,1.62,10.7);
+  // Enclose the room above the indoor camera and keep the doorway clear.
+  box(16,.16,22,linen,0,7.08,0);
+  for(const z of [-6,5])box(1.8,.08,.62,0xffe4af,0,6.94,z);
+  // Dining nook beside the kitchen, outside the main walking path.
+  furniture(2.2,1.04,1.4,oak,-4,7);
+  for(const s of [-1,1]){
+    furniture(.86,.58,.84,wall,-4,7+s*1.3);
+    box(.86,.72,.14,wall,-4,.92,7+s*1.64);
+    box(.52,.04,.52,linen,-4+s*.55,1.06,7);
+  }
   // Sleeping area, wardrobe, two reading lamps
   const x=id%2?4:-4;
   furniture(4.2,.66,4.7,oak,x,-8);
