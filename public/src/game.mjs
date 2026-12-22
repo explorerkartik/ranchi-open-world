@@ -5392,6 +5392,74 @@ $('exitCity').onclick=async()=>{
 $('resumeCity').onclick=continueGame;
 loadSlot();
 
+const startChowks = new Map();
+let previousStart;
+function setupStartChowks(m) {
+  const location = $('start').querySelector('.location');
+  if (m.demo) {
+    location.textContent = 'Demo streets';
+    return;
+  }
+  location.remove();
+  const label = document.createElement('label');
+  label.textContent = 'New story · Starting location';
+  label.style.cssText = 'display:grid;gap:5px;margin-top:12px;text-align:left';
+  const select = document.createElement('select');
+  select.id = 'startChowk';
+  select.style.cssText = 'width:100%;min-width:0;font-size:16px;padding:9px';
+  const pins = chowkSeeds(m).filter(q=>!/^Plaza Chowk Road$/i.test(q.name));
+  for (const [name,x,z] of m.labels)
+    if (/^(piska|booty) more$/i.test(name)) pins.push({name,x,z});
+  for (const pin of pins.sort((a,b)=>a.name.localeCompare(b.name))) {
+    const key = pin.x+','+pin.z;
+    const q = squares.find(s=>s.x===pin.x && s.z===pin.z) || {...pin,arms:[],radius:13};
+    startChowks.set(key,q);
+  }
+  select.add(new Option('Random · '+startChowks.size+' locations','random'));
+  for (const [key,q] of startChowks) {
+    let name = q.name.toLowerCase().replace(/chock/g,'chowk').replace(/\b[a-z]/g,c=>c.toUpperCase());
+    if (/^(Harmu|Chandni) Chowk$/.test(name)) name += q.z < -3000 ? ' · North' : ' · South';
+    select.add(new Option(name,key));
+  }
+  label.append(select);
+  $('play').before(label);
+}
+
+function newStoryStart() {
+  if (!startChowks.size) return {...spawn,yaw:PI};
+  let key = $('startChowk').value;
+  if (!startChowks.has(key)) {
+    try { previousStart = localStorage.getItem('rw_last_chowk') || previousStart; } catch {}
+    const pool = [...startChowks.keys()].filter(k=>startChowks.size===1 || k!==previousStart);
+    key = pool[Math.floor(Math.random()*pool.length)];
+  }
+  previousStart = key;
+  try { localStorage.setItem('rw_last_chowk',key); } catch {}
+  const q = startChowks.get(key);
+  if (/^Kutchery Chowk$/i.test(q.name)) return {...spawn,yaw:PI+1.12};
+  // Prefer a walkable shoulder on an approach, facing the junction.
+  const facing = (x,z)=>({x,z,yaw:Math.atan2(x-q.x,z-q.z)});
+  let fallback;
+  for (const arm of [...q.arms, q.anchor || q]) {
+    const r = nearestRoad(arm.x,arm.z,90,true);
+    if (!r) continue;
+    for (const step of [0,6,-6,16,-16,24,-24]) {
+      const road = nearestRoad(r.x+step*r.hx,r.z+step*r.hz,4,true);
+      if (!road || Math.hypot(road.x-q.x,road.z-q.z)<q.radius+3) continue;
+      for (const side of [1,-1]) {
+        const offset = side*(road.width/2+1);
+        const x = road.x+road.hz*offset, z = road.z-road.hx*offset;
+        if (walkClear({x,z}) && !collideMedian(x,z,.4,{},0).hit) return facing(x,z);
+        const lane = side*Math.min(2,road.width/4);
+        const a = road.x+road.hz*lane, b = road.z-road.hx*lane;
+        if (!fallback && !inWater(a,b) && !collideMedian(a,b,.4,{},0).hit) fallback=facing(a,b);
+      }
+    }
+  }
+  const point = q.anchor || q;
+  return fallback || facing(point.x,point.z);
+}
+
 function begin(snapshot=null) {
   career=snapshot?.state||freshCareer(car.mesh.userData.model);
   lastSave=career.seconds;
@@ -5428,11 +5496,11 @@ function begin(snapshot=null) {
     localStorage.setItem('rw_name', nameEl.value);
   } catch (_) {}
   $('garage').blur();
-  P.x = spawn.x;
-  P.z = spawn.z;
+  const start = snapshot ? {...spawn, yaw: PI} : newStoryStart();
+  P.x = start.x;
+  P.z = start.z;
   P.level = car.level = 0;
-  // Look along the eastern approach so the street activity is in view at spawn.
-  yaw = MAP.demo ? PI : PI + 1.12;
+  yaw = start.yaw;
   pitch = 0.035;
   camDist = 4.65;
   P.mesh.rotation.y = yaw - PI;
@@ -5442,6 +5510,10 @@ function begin(snapshot=null) {
   scene.remove(car.mesh);
   P.mesh.visible = true;
   if(snapshot)restore(snapshot);
+  else {
+    P.mesh.position.set(P.x,0,P.z);
+    updateChunks(P.x,P.z,18);
+  }
   scatterPickups();
   $('start').hidden = true;
   $('win').hidden = true;
@@ -7314,6 +7386,7 @@ Promise.all([
       $('demo').textContent = 'Building download unavailable · simplified neighbourhoods';
     }
     releaseExtraActors();
+    setupStartChowks(m);
     cityLoaded=true;
     $('play').disabled=$('resumeCity').disabled=$('signin').inert;
     updateStartAction();
@@ -7321,7 +7394,7 @@ Promise.all([
       ? 'Demo streets loaded'
       : flat
         ? 'WebGL unavailable · 2D mode'
-        : 'Kutchery Chowk · Traffic and pedestrians ready';
+        : 'Traffic and pedestrians ready';
     // Join only after choosing a profile and entering the city.
     window.__rw = {
       get camera() {
