@@ -15,7 +15,7 @@ import { contourFixes, businessIDs, fuelStops, roadNames, buildingUses, building
 import { integrate } from './drive.mjs';
 import { CARCOL, createGarage } from './vehicles.mjs';
 import { atmosphere, qualitySettings } from './atmosphere.mjs';
-import { project, placePickups, drawGuidance, cameraFraction } from './navigation.mjs';
+import { project, placePickups, roadRouter, traceRoute, drawGuidance, cameraFraction } from './navigation.mjs';
 import { setupGarage, setupControls } from './interface.mjs';
 import { createRig, copyRig } from './characters.mjs';
 import { connectPlayers } from './multiplayer.mjs';
@@ -4597,6 +4597,12 @@ for (var pi = 0; pi < TOTAL; pi++) {
   scene.add(pg);
   pickups.push({ g: pg, s: ps, got: false, x: 0, z: 0 });
 }
+let missionRouter;
+function missionPath(x,z) {
+  const goal=pickups[career.stage];
+  if(!goal || !missionRouter) return [];
+  return missionRouter({x,z,level:mode==='car'?car.level:0},goal);
+}
 function scatterPickups() {
 
   const candidates = [];
@@ -4619,7 +4625,8 @@ function scatterPickups() {
   const fallback = placePickups(candidates,spawn,TOTAL,mulberry(407));
   pickups.forEach((p,i)=>{
     const c=chapters[i];
-    const r=!MAP.demo && nearestRoad(c[2],c[3],250,true);
+    p.roadPoint=missionRouter?.marker(c[2],c[3]);
+    const r=p.roadPoint || (!MAP.demo && nearestRoad(c[2],c[3],250,true));
     const spot=r||fallback[i]||spawn;
     p.x=spot.x;p.z=spot.z;
     p.g.position.set(p.x,0,p.z);
@@ -6294,7 +6301,7 @@ function drawMini(px, pz) {
     mg.arc(q[0]/scale,q[1]/scale,6,0,2*PI);
     mg.fill();
   }
-  drawGuidance(mg, px, pz, cockpit ? car.h + PI : yaw, s, pickups, $('target'));
+  drawGuidance(mg, px, pz, cockpit ? car.h + PI : yaw, s, pickups, $('target'), missionPath(px,pz), mode==='car'?car.h+PI:yaw);
   if (mode === 'car') mg.rotate((cockpit ? car.h + PI : yaw) - car.h - PI);
   mg.fillStyle = '#fff';
   mg.strokeStyle = '#07141a';
@@ -6644,6 +6651,10 @@ function drawBig() {
       bg.restore();
     }
     bg.restore();
+  }
+  if (!planning) {
+    const pos=mode==='car'?car:P;
+    traceRoute(bg,missionPath(pos.x,pos.z),bmOx,bmOz,0,bmScale);
   }
   if (!planning)
     for (const k of pickups) {
@@ -7383,6 +7394,7 @@ Promise.all([
     }
     pumps(m);
     roadGuides(m);
+    if(!m.demo) missionRouter=roadRouter(segs.values(),nearby);
     trafficRings.push(...squares.filter(q=>q.syntheticRing));
     squares.forEach(installSignals);
     setupPlaces();
