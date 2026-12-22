@@ -5409,7 +5409,8 @@ function setupStartChowks(m) {
   select.style.cssText = 'width:100%;min-width:0;font-size:16px;padding:9px';
   const pins = chowkSeeds(m).filter(q=>!/^Plaza Chowk Road$/i.test(q.name));
   for (const [name,x,z] of m.labels)
-    if (/^(piska|booty) more$/i.test(name)) pins.push({name,x,z});
+    if (/^(piska|booty) more$/i.test(name) || name === 'बूटी मोड़')
+      pins.push({name: name === 'बूटी मोड़' ? 'Booty More' : name,x,z});
   for (const pin of pins.sort((a,b)=>a.name.localeCompare(b.name))) {
     const key = pin.x+','+pin.z;
     const q = squares.find(s=>s.x===pin.x && s.z===pin.z) || {...pin,arms:[],radius:13};
