@@ -47,10 +47,15 @@
     <div class="subtitle">CRIME CITY</div>
     <p class="location">Kutchery Chowk &nbsp;·&nbsp; Jharkhand</p>
     <form id="signin">
-    <label>Local profile<input id="account" maxlength="14" autocomplete="username" placeholder="Player name"></label>
+    <label id="cloudChoice" hidden><input type="checkbox" id="useCloud"> Online profile · sync across devices</label>
+    <label><span id="profileType">Local profile</span><input id="account" maxlength="14" autocomplete="username" placeholder="Player name"></label>
     <label>Password<input id="secret" type="password" autocomplete="current-password" placeholder="8+ characters"></label>
     <div class="actions"><button>Log in</button><button id="register" type="submit">Create profile</button></div>
+    <details id="recover" hidden><summary>Forgot password?</summary>
+    <label>Enter your name and new password above, then your recovery code<input id="code" autocomplete="off"></label>
+    <button id="resetPassword" type="submit">Reset password</button></details>
     </form>
+    <div id="recoveryKey" hidden>Save this private recovery code now. It is shown once.<code id="recoveryText"></code></div>
     <div id="profileInfo" role="status">Guest · Progress stays in this browser</div>
     <button id="logout" hidden>Switch profile</button>
     <button id="resumeCity" class="go" disabled hidden>Continue</button>
@@ -92,13 +97,18 @@
   <h2 id="brief"></h2><p id="plot"></p><p id="wallet"></p>
   <div class="actions"><button id="backCity">Resume</button><button id="saveCity">Save Game</button><button id="exitCity">Save &amp; Exit</button></div>
   <p id="receipt" role="status"></p>
+  <details id="crewPanel"><summary>Co-op · play with friends</summary>
+  <p>Enter the same private code at the same chapter. First player leads. Up to six players share objectives, weather and police. Cash and purchases stay personal.</p>
+  <div class="actions"><input id="crewCode" maxlength="12" placeholder="6–12 letters or digits" aria-label="Crew code" autocomplete="off"><button id="crewJoin">Start / join</button></div>
+  <p id="crewStatus" role="status">Solo story</p></details>
   <details open><summary>Shop &amp; garage</summary>
   <div class="actions"><button id="repair">Repair · ₹500</button><button id="fuelUp">Refuel · ₹250</button></div>
+  <div class="actions"><select id="branch" aria-label="Showroom"><option value="">All vehicles</option></select><button id="visitDealer">Visit showroom</button></div>
   <div class="actions"><select id="dealer" aria-label="Dealership"></select><button id="buy"></button></div>
-  <button id="home">Buy Kutchery safe house · ₹12,000</button></details>
+  <div class="actions"><select id="property" aria-label="Property"></select><button id="home">Buy</button></div></details>
   <label>Weather <select id="climate"><option>Auto</option><option>Clear</option><option>Rain</option><option>Fog</option></select></label>
   <button id="timeSkip">Advance 6 hours</button>
-  <p>Autosave every 10 seconds on this browser. Exit returns to the title screen.</p>
+  <p><span id="syncStatus" role="status">Local save</span> · Autosave every 10 seconds. Exit returns to the title screen.</p>
 </dialog>
 <div class="card" id="win" hidden>
   <div class="box">

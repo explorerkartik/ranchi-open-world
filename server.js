@@ -32,6 +32,7 @@ for (const key of ['roads', 'buildings']) {
 if (!city.roads.length || !city.buildings.length) throw Error('Missing Ranchi map data');
 const mapBody = Buffer.from(JSON.stringify(city));
 const compressedMap = zlib.gzipSync(mapBody);
+const cloud = require('./accounts.cjs').accounts(process.env.RCC_DATABASE_URL);
 function serve(req, res) {
   let p;
   try {
@@ -40,6 +41,7 @@ function serve(req, res) {
     res.writeHead(400).end();
     return;
   }
+  if (p.startsWith('/api/')) return cloud(req,res,p);
   if (p === '/healthz') {
     res.writeHead(200).end('ok');
     return;
@@ -111,6 +113,7 @@ const server = http.createServer(serve);
 
 /* ---------- multiplayer ---------- */
 const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 1024 });
+const crews=require('./crews.cjs');
 const players = new Map(); // id -> state
 let nextId = 1;
 const dirty = new Set();
@@ -129,6 +132,7 @@ wss.on('connection', (ws) => {
     return;
   }
   const id = nextId++;
+  ws.playerId=id;
   const me = {
     id,
     name: 'Player' + id,
@@ -180,10 +184,11 @@ wss.on('connection', (ws) => {
       me.lights = m.lights === true;
       me.brake = m.brake === true;
       dirty.add(id);
-    }
+    } else if(players.has(id)) crews.receive(ws,m);
   });
   ws.on('close', () => {
     if (!players.delete(id)) return;
+    crews.leave(ws);
     dirty.delete(id);
     broadcast({ t: 'leave', id });
   });

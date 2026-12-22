@@ -1,8 +1,8 @@
 // 'hello' declares appearance. 'st' updates motion. Older peers may omit
 // all appended fields, so keep the first six tick values in the original order.
-export function connectPlayers({ profile, state, join, remove, status }) {
+export function connectPlayers({ profile, state, join, remove, status, crew = () => {} }) {
   const others = new Map();
-  const net = { ws: null, id: 0, on: false, others, connect, hello, send, handle };
+  const net = { ws: null, id: 0, on: false, others, connect, hello, send, handle, sendObject };
   let retries = 0;
   function sendObject(obj) {
     if (net.on && net.ws.readyState === 1 && (obj.t !== 'st' || net.ws.bufferedAmount < 16384)) net.ws.send(JSON.stringify(obj));
@@ -44,6 +44,7 @@ export function connectPlayers({ profile, state, join, remove, status }) {
     ws.onclose = () => {
       if (net.ws !== ws) return;
       net.on = false;
+      crew({t:'crew',ids:[],notice:'Disconnected · solo'});
       others.forEach(remove);
       others.clear();
       update();
@@ -76,6 +77,7 @@ export function connectPlayers({ profile, state, join, remove, status }) {
     others.set(p.id, o);
   }
   function handle(m) {
+    if(['crew','crewError','world','heat'].includes(m.t))return crew(m);
     if (m.t === 'init') {
       net.id = m.id;
       m.players.forEach(upsert);

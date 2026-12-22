@@ -21,3 +21,11 @@
 #balance{color:#85f8cb}
 #mission #chapter{color:#ffc067}
 .garage-open #pauseCity{display:none}
+#signin #useCloud{display:inline-block;width:auto;accent-color:#79f0c7}
+#recoveryKey{border:1px solid #ffbf62;border-radius:10px;padding:12px}
+#recoveryKey code{display:block;overflow-wrap:anywhere;user-select:all;color:#ffda88}
+#syncStatus{color:#79f0c7}
+#crewCode{background:#07151e;color:white;min-width:0;padding:10px;border:1px solid #47606a;border-radius:8px;text-transform:uppercase;user-select:text} #crewStatus{color:#79f0c7}
+#cityPanel .actions{flex-wrap:wrap}
+#cityPanel .actions select{min-width:115px}
+#cityPanel .actions button{min-width:96px}

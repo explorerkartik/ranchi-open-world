@@ -1,4 +1,4 @@
-// Profiles and saves stay on this browser. The password gates the local UI.
+// Local profiles use browser storage. Online slots use the separate cloud API.
 // No login credentials or wallet data go over the multiplayer socket.
 export const chapters = [
   ['Dead Drop', 'Meet the informant on foot', 1620,-3800,'foot',1500,

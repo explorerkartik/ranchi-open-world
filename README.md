@@ -10,7 +10,14 @@ Use **P** to visit DESHPRAN GALI or Bihari Lal Collection opposite Reliance Fres
 
 **Esc → Game** में कहानी, दुकान, गाड़ी, कचहरी का सेफ़ हाउस, मौसम, Save Game और Save & Exit मिलते हैं। Exit आपको टाइटल स्क्रीन पर वापस लाता है। हर 10 सेकंड, मिशन पूरा होने पर और पेज छोड़ते समय गेम सेव करने की कोशिश करता है।
 
-Local profiles require HTTPS or localhost. Each has one save per browser and site. Use a unique game password. The password gates the local UI, and the saved state is readable in browser storage. Clearing site data deletes local progress. There is no cloud sync or password recovery. Multiplayer shares player appearance and movement. Each player keeps their own missions, weather, police and wallet.
+Local profiles require HTTPS or localhost. Each has one save per browser and site. The password gates the local UI. Clearing site data deletes local progress.
+
+### Online play
+
+- **Online profile** appears when the server database is ready. Use a unique game password. Copy the private recovery code shown on registration. **Forgot password?** takes your username, a new password and that code. Resetting invalidates old sessions and replaces the code.
+- **Save Game** and wait for **Cloud saved** before changing devices. Log in with the same online name and password and choose **Continue**. **Save & Exit** signs you out. Closing a tab during a save can lose the last few seconds. Two tabs cannot overwrite each other’s revision. If a conflict appears, sign in again to load the server copy. Local and online slots are independent.
+- **Game → Co-op** lets up to six players on the same chapter enter a shared 6–12 character code. Pick a hard-to-guess code. The first member leads. Resume play on the leader’s device to advance objectives, time and the police simulation. A teammate can reach the target for everyone. Each member receives the chapter reward. Police pursue the suspect, with fines applied to the leader’s wallet. Anyone with the code and matching chapter can join. Public player movement stays visible. Traffic, money and property are individual. Leaving the crew preserves earned progress. If the leader disconnects, the crew returns to solo play.
+- **Places** includes four fictional safe houses and three vehicle showrooms. **Game → Shop & garage** lets you choose a location, buy vehicles on foot or buy a house. Return to an owned home to refuel and repair. At two or three wanted stars, watch for orange roadblocks on the minimap. Drive around them.
 
 **Multiplayer** के लिए इस source folder में Node.js 18 या नया version और npm चाहिए। पहले से शामिल Ranchi map के लिए कोई अलग download नहीं है।
 
@@ -62,9 +69,9 @@ The map supplies geometry and road widths. The game infers lanes and turns, so o
 - Camera clearance against nearby building footprints, speed-sensitive field of view, touch zoom and independent brake input. Opening the map, places or help stops local motion and releases held inputs.
 - Directional sunlight, sky and haze, road and ground textures, revised vehicle interiors, an adaptive graphics mode and explicit Lite and High modes. Lite skips real-time shadows. When WebGL is unavailable the game switches to a playable 2D map.
 - The server relays the selected vehicle ID independently of colour. It also sends the character, clothing tint, height, steering, brakes and lights. Nearby players can use the same skeletal models. Distant players use simpler geometry.
-- The mission distributes ten pickups along roads, marks them on the full map, and guides the player on the mini map.
+- Eight chapters include walking, vehicle stops, a timed drive and escaping a pursuit. Completing the story unlocks free roam.
 
-The designs and handling are illustrative. The scene uses procedural geometry and the four supplied rigs. Some clipping can occur at the doors, on slopes and with different seat heights. Frame rate and texture memory depend on the device. The graphics are still stylized. Progression and police pursuits are outside this update. Saving the garage choices does not save mission progress.
+The designs and handling are illustrative. The scene uses procedural geometry and the four supplied rigs. Some clipping can occur at the doors, on slopes and with different seat heights. Frame rate and texture memory depend on the device. The graphics are still stylized.
 
 ## Code and map
 
@@ -84,13 +91,18 @@ The designs and handling are illustrative. The scene uses procedural geometry an
 npm install --no-save --package-lock=false playwright
 npx playwright install chromium
 node tests/browser.cjs
+node tests/story.cjs
 ```
 
 The browser test steps the game clock for deterministic movement and skips most rendering. Set the optional SHOTS environment variable to a filename prefix to render selected frames. GAME_URL can point to the local server or an absolute file URL of the offline build. MOBILE=1 enables simulated touch and LANDSCAPE=1 changes its orientation. FLAT=1 simulates WebGL being unavailable.
 
 ## Render
 
-Use the existing Node web service with `npm ci` as the build command, `npm start` as the start command and `/healthz` as the health path. Deploy the complete source together, including the server, map, assets and modules. The separate offline HTML is unnecessary on Render. The public repository and live service have not been updated by this package.
+Use the existing Node web service with `npm ci` as the build command, `npm start` as the start command and `/healthz` as the health path. Deploy the complete source together, including the server, map, assets and modules. The separate offline HTML is unnecessary on Render.
+
+Set **RCC_DATABASE_URL** as a server-side secret with a dedicated PostgreSQL connection string. Use the provider’s private connection or certificate-verified TLS. Use one web instance for the in-memory crew relay. Restart the service. The database role needs permission to create two tables in the selected schema on first use. The readiness endpoint `/api/cloud` returns `{"enabled":true}` when ready. Keep database credentials outside Git and the client. Without this setting, guest play, local saves and co-op still work.
+
+Run `node tests/cloud.cjs` against a disposable local test database only. Set RCC_DATABASE_URL on both the test server and the test process to enable the cross-browser part of `node tests/story.cjs`. These tests create test accounts. The story scenario positions actors at the objective markers and exercises gameplay logic, purchases and saving. It does not drive the full routes.
 
 
 ## Assets
