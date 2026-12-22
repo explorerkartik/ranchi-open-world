@@ -55,7 +55,7 @@ function accounts(connectionString) {
     try{
       if(path==='/api/cloud'){
         if(pool)await ready();
-        return send(200,{enabled:!!pool});
+        return send(200,{enabled:!!pool,expires:process.env.RCC_DATABASE_EXPIRY||null});
       }
       if(!pool)return fail(503,'Cloud storage is offline');
       if(req.method!=='POST'||req.headers['content-type']!=='application/json'||

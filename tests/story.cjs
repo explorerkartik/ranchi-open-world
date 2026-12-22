@@ -105,6 +105,9 @@ async function join(p){
     await a.click('#saveCity');
     await a.waitForFunction(()=>document.querySelector('#receipt').textContent==='Game saved',null,{polling:100,timeout:5000});
     if(cloud){
+      await a.click('#localCopy summary');
+      await a.click('#copyGame');
+      assert.equal(await a.evaluate(()=>JSON.parse(localStorage.getItem('rcc.backup')).state.stage),8);
       const c=await game(browser,false,true,prepare);
       await login(c,false);
       await c.click('#resumeCity');

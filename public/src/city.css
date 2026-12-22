@@ -29,3 +29,6 @@
 #cityPanel .actions{flex-wrap:wrap}
 #cityPanel .actions select{min-width:115px}
 #cityPanel .actions button{min-width:96px}
+
+#resumeBackup{background:#203b49;color:#aef5db;border:1px solid #47606a;border-radius:8px;padding:10px;width:100%;cursor:pointer}
+#expiry{color:#ffce84;font-size:14px;line-height:1.4}

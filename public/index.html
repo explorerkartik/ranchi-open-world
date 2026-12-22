@@ -48,6 +48,7 @@
     <p class="location">Kutchery Chowk &nbsp;·&nbsp; Jharkhand</p>
     <form id="signin">
     <label id="cloudChoice" hidden><input type="checkbox" id="useCloud"> Online profile · sync across devices</label>
+    <div role="status" id="expiry" hidden></div>
     <label><span id="profileType">Local profile</span><input id="account" maxlength="14" autocomplete="username" placeholder="Player name"></label>
     <label>Password<input id="secret" type="password" autocomplete="current-password" placeholder="8+ characters"></label>
     <div class="actions"><button>Log in</button><button id="register" type="submit">Create profile</button></div>
@@ -57,6 +58,7 @@
     </form>
     <div id="recoveryKey" hidden>Save this private recovery code now. It is shown once.<code id="recoveryText"></code></div>
     <div id="profileInfo" role="status">Guest · Progress stays in this browser</div>
+    <button id="resumeBackup" hidden>Open offline copy</button>
     <button id="logout" hidden>Switch profile</button>
     <button id="resumeCity" class="go" disabled hidden>Continue</button>
     <details id="config"><summary>Garage &amp; character</summary>
@@ -97,6 +99,9 @@
   <h2 id="brief"></h2><p id="plot"></p><p id="wallet"></p>
   <div class="actions"><button id="backCity">Resume</button><button id="saveCity">Save Game</button><button id="exitCity">Save &amp; Exit</button></div>
   <p id="receipt" role="status"></p>
+  <details id="localCopy" hidden><summary>Offline backup</summary>
+  <p>Keep a separate save in this browser. Anyone using this browser can play the copy. Opening it starts a separate local game.</p>
+  <button id="copyGame">Save offline copy</button></details>
   <details id="crewPanel"><summary>Co-op · play with friends</summary>
   <p>Enter the same private code at the same chapter. First player leads. Up to six players share objectives, weather and police. Cash and purchases stay personal.</p>
   <div class="actions"><input id="crewCode" maxlength="12" placeholder="6–12 letters or digits" aria-label="Crew code" autocomplete="off"><button id="crewJoin">Start / join</button></div>

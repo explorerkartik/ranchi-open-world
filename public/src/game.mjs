@@ -4808,7 +4808,13 @@ let career=freshCareer(1), slot='rcc.guest', saved=null, lastSave=0, storageErro
 const panel=$('cityPanel'), rupees=n=>'₹'+n.toLocaleString('en-IN');
 let cloudAccount=null;
 if(!window.ranchiAssets && window.isSecureContext && /^https?:$/.test(location.protocol)){
-  fetch('/api/cloud').then(r=>r.json()).then(info=>{$('cloudChoice').hidden=!info.enabled}).catch(()=>{});
+  fetch('/api/cloud').then(r=>r.json()).then(info=>{
+    $('cloudChoice').hidden=!info.enabled;
+    if(info.enabled&&info.expires){
+      $('expiry').textContent='Temporary cloud storage until '+info.expires+'. Keep an offline backup from Game.';
+      $('expiry').hidden=false;
+    }
+  }).catch(()=>{});
 }
 $('useCloud').onchange=()=>{
   $('recover').hidden=!$('useCloud').checked;
@@ -4830,6 +4836,15 @@ function loadSlot() {
   $('resumeCity').hidden=!saved;
   $('resumeCity').textContent=saved?'Continue · '+saved.state.stage+'/8 · '+rupees(saved.state.cash):'Continue';
   $('signin').hidden=slot!=='rcc.guest';
+  $('localCopy').hidden=!cloudAccount;
+  $('resumeBackup').hidden=true;
+  if(slot==='rcc.guest')try{
+    const copy=JSON.parse(localStorage.getItem('rcc.backup'));
+    if(copy?.state){
+      $('resumeBackup').hidden=false;
+      $('resumeBackup').textContent='Open offline copy · '+copy.state.stage+'/8 · '+new Date(copy.date).toLocaleDateString();
+    }
+  }catch{}
   $('logout').hidden=!$('signin').hidden;
 }
 $('signin').onsubmit=async e=>{
@@ -4868,12 +4883,28 @@ $('logout').onclick=()=>{
   $('recoveryText').textContent='';
   slot='rcc.guest';nameEl.value='';loadSlot();
 };
-function storeGame(){
-  if (!started || storageError) return false;
+$('resumeBackup').onclick=()=>{
+  if(!cityLoaded||cloudAccount||$('signin').inert)return;
+  slot='rcc.backup';loadSlot();
+  if(saved)continueGame();
+};
+$('copyGame').onclick=()=>{
+  if(!cloudAccount)return;
+  try{
+    if(localStorage.getItem('rcc.backup')&&!confirm('Replace your existing offline copy?'))return;
+    localStorage.setItem('rcc.backup',JSON.stringify(snapshotGame()));
+    receipt('Offline copy saved · Open it from the title screen');
+  }catch{receipt('Backup failed · Check browser storage')}
+};
+function snapshotGame(){
   const {x,z,h,level,present,damage,fuel}=car;
-  const record={version:1,date:Date.now(),state:career,elapsed,yaw,mode,
+  return {version:1,date:Date.now(),state:career,elapsed,yaw,mode,
     actor:current,outfit,paint:myColor,model:car.mesh.userData.model,
     player:{x:insideMall?.x??P.x,z:insideMall?.z??P.z},car:{x,z,h,level,present,damage,fuel}};
+}
+function storeGame(){
+  if (!started || storageError) return false;
+  const record=snapshotGame();
   try {
     if(cloudAccount) cloudAccount.save(record);
     else localStorage.setItem(slot,JSON.stringify(record));
