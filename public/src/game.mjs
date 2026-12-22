@@ -4637,7 +4637,7 @@ function scatterPickups() {
 /* ================= input ================= */
 window.addEventListener('keydown', function (e) {
   if (e.target && ['INPUT', 'SELECT'].includes(e.target.tagName)) return;
-  if ($('controls').open || panel.open) return;
+  if (picker.open || $('controls').open || panel.open) return;
   if (e.key === '?' || e.code === 'F1') {
     e.preventDefault();
     showControls();
@@ -5277,12 +5277,17 @@ function finishChapter(ending){
   const reward=complete(career);
   markStage();storeGame();publishWorld();
   toast(c[0]+' · +'+rupees(reward));
-  if(career.stage<TOTAL)openCity();
+  if(career.stage<TOTAL)openCity('story');
 }
-panel.oncancel=e=>{if(!$('trial').hidden)e.preventDefault()};
+panel.oncancel=e=>{
+  if(!$('trial').hidden) e.preventDefault();
+  else if(panel.dataset.view==='shop') {e.preventDefault();cityView('pause');shopButton.focus();}
+};
 function playTrial(){
   clearInputs();
   if(document.pointerLockElement)document.exitPointerLock();
+  delete panel.dataset.view;
+  storyView.hidden=shopView.hidden=true;
   $('cityMenu').hidden=true;
   $('trial').hidden=false;
   showTrial($('trial'),career.stage,ending=>{
@@ -5317,23 +5322,57 @@ function refreshPanel(){
   $('brief').textContent=c?c[0]:'शून्य शहर';
   $('plot').textContent=c?c[6]+' '+c[1]+'. Reward '+rupees(c[5]):endingText();
   $('wallet').textContent=rupees(career.cash)+'  ·  '+career.owned.length+' rides · '+venues.filter(v=>v.cost&&owns(v)).length+' homes';
-  const id=+$('dealer').value;
-  $('buy').textContent=career.owned.includes(id)?'Equip':'Buy · '+rupees(price(id));
+  $('buy').textContent='Equip';
   const home=venues[+$('property').value];
   $('home').textContent=owns(home)?'Return · repair & fuel':'Buy · '+rupees(home.cost);
   $('visitDealer').disabled=!$('branch').value;
   $('climate').value=career.weather;
 }
-function openCity(){
+// Keep a single modal so gameplay stays paused while switching views.
+const pauseMenu=$('cityMenu');
+const storyView=document.createElement('section');
+storyView.innerHTML='<div class="eyebrow">JH 01 / STORY</div><h2 id="storyTitle"></h2><p id="storyBrief"></p><button id="continueStory">Continue</button>';
+const shopView=document.createElement('section');
+shopView.id='shopView';
+shopView.innerHTML='<button id="shopBack">← Back</button><h2>Shop &amp; Garage</h2>';
+const shopControls=$('repair').closest('details');
+shopView.append(...shopControls.querySelectorAll('.actions'));
+shopControls.remove();
+const shopButton=document.createElement('button');
+shopButton.id='openShop';
+shopButton.textContent='Shop & Garage';
+const pauseActions=$('backCity').parentElement;
+pauseActions.classList.add('pauseActions');
+pauseActions.append(shopButton);
+panel.append(storyView,shopView);
+storyView.hidden=shopView.hidden=true;
+
+function cityView(view) {
+  panel.dataset.view=view;
+  storyView.hidden=view!=='story';
+  pauseMenu.hidden=view!=='pause';
+  shopView.hidden=view!=='shop';
+  $('receipt').textContent='';
+  if(view==='shop') shopView.querySelector('h2').after($('wallet'),$('receipt'));
+  else pauseActions.before($('wallet'),$('receipt'));
+  refreshPanel();
+  if(view==='story') {
+    $('storyTitle').textContent=$('brief').textContent;
+    $('storyBrief').textContent=$('plot').textContent;
+  }
+  if(!panel.open) panel.showModal();
+  $(view==='story'?'continueStory':view==='shop'?'shopBack':'backCity').focus();
+  panel.scrollTop=0;
+}
+shopButton.onclick=()=>cityView('shop');
+$('shopBack').onclick=()=>{cityView('pause');shopButton.focus()};
+$('continueStory').onclick=()=>panel.close();
+function openCity(view='pause'){
   if(!started||panel.open)return;
   clearInputs();
   if(document.pointerLockElement)document.exitPointerLock();
-  $('receipt').textContent='';
-  refreshPanel();
-  panel.showModal();
-  panel.scrollTop=0;
+  cityView(view);
 }
-const price=id=>id>=12?2000:id>=10?18000:6500;
 const owns=v=>career.homes?.includes(v.id)||(v.id===0&&career.home);
 for(const v of venues)$(v.models?'branch':'property').add(new Option(v.name,v.id));
 function inventory(){
@@ -5374,7 +5413,7 @@ function purchase(cost,apply){
 $('buy').onclick=()=>{
   if(mode==='car'||ride||insideMall)return receipt('Stand outside on foot to equip a ride.');
   const id=+$('dealer').value,owned=career.owned.includes(id);
-  purchase(owned?0:price(id),()=>{
+  purchase(0,()=>{
     if(!owned)career.owned.push(id);
     scene.remove(car.mesh);car.present=false;
     selectVehicle(id,myColor);
@@ -5394,7 +5433,7 @@ $('home').onclick=()=>{
 };
 $('repair').onclick=()=>car.damage?purchase(500,resetEngine):receipt('Engine healthy');
 $('fuelUp').onclick=()=>car.fuel<100?purchase(250,()=>{car.fuel=100;car.empty=false;}):receipt('Tank full');
-$('pauseCity').onclick=openCity;
+$('pauseCity').onclick=()=>openCity();
 $('backCity').onclick=()=>panel.close();
 panel.onclose=clearInputs;
 $('saveCity').onclick=async()=>{
@@ -5539,13 +5578,48 @@ function begin(snapshot=null) {
   if(!window.ranchiAssets && !net.ws) net.connect();
   net.hello();
   storeGame();
-  if(!snapshot)openCity();
-  else toast('Progress restored');
+  if(snapshot) toast('Progress restored');
 }
-$('play').addEventListener('click', ()=>{
-  if(saved && !confirm('Replace this profile’s current save with a new story?'))return;
-  begin();
+// Choose a starter before creating the career or overwriting a previous save.
+const picker=document.createElement('dialog');
+picker.id='ridePicker';
+picker.setAttribute('aria-label','Choose your ride');
+picker.innerHTML=`
+  <header><button id="rideBack">← Back</button><span>JH 01 / NEW STORY</span></header>
+  <div class="rideTitle"><h2 id="rideTitle"></h2><p id="ridePlot"></p></div>
+  <footer>
+    <button id="rideContinue">Continue →</button>
+    <label>Select Car<select id="rideModel"></select></label>
+  </footer>`;
+document.body.append(picker);
+const rideModel=$('rideModel');
+for(const o of $('garage').options) rideModel.add(new Option(o.text,o.value));
+rideModel.onchange=()=>{
+  $('garage').value=rideModel.value;
+  $('garage').dispatchEvent(new Event('change'));
+  mapBackdropSize='';
+};
+function leavePicker() {
+  picker.close();
+  mapBackdropSize='';
+  $('start').hidden=false;
+  $('play').focus();
+}
+$('rideBack').onclick=leavePicker;
+picker.oncancel=e=>{e.preventDefault();leavePicker()};
+$('play').addEventListener('click',()=>{
+  rideModel.value=$('garage').value;
+  $('rideTitle').textContent=chapters[0][0];
+  $('ridePlot').textContent=chapters[0][6];
+  $('start').hidden=true;
+  mapBackdropSize='';
+  picker.showModal();
 });
+$('rideContinue').onclick=()=>{
+  if(saved && !confirm('Replace this profile’s current save with a new story?'))return;
+  picker.close();
+  begin();
+};
 $('again').addEventListener('click', ()=>$('win').hidden=true);
 
 /* ================= car ================= */
@@ -6903,6 +6977,43 @@ setupGarage({
   quality: applyQuality
 });
 let mapBackdropSize = '';
+// Draw the selected mesh once per change on devices without WebGL.
+function drawRideProfile(g,w,h,mesh) {
+  const root=new THREE.Group();
+  root.position.set(0,0,0);
+  root.rotation.set(.18,-2.08,0);
+  for(const child of mesh.children) if(!child.isLight && child!==beams.target) root.add(child.clone());
+  root.updateMatrixWorld(true);
+  const faces=[], v=new THREE.Vector3();
+  root.traverseVisible(o=>{
+    if(!o.isMesh || !o.material.color) return;
+    const {index,attributes:{position}}=o.geometry;
+    const count=index?index.count:position.count;
+    for(let i=0;i+2<count;i+=3) {
+      const pts=[];
+      for(let j=i;j<i+3;j++){
+        v.fromBufferAttribute(position,index?index.getX(j):j).applyMatrix4(o.matrixWorld);
+        pts.push(v.clone());
+      }
+      const [a,b,c]=pts;
+      const normal=new THREE.Vector3().subVectors(b,a).cross(new THREE.Vector3().subVectors(c,a)).normalize();
+      if(normal.z<=0)continue;
+      faces.push({pts,z:a.z+b.z+c.z,color:o.material.color.clone().multiplyScalar(.78+.28*normal.y+.13*normal.x).getStyle()});
+    }
+  });
+  g.save();
+  g.translate(w/2,h*.52);
+  const scale=Math.min(w*.8/(mesh.userData.two?2.6:5.6),h*.37/2.5);
+  g.scale(scale,-scale);
+  for(const {pts,color} of faces.sort((a,b)=>a.z-b.z)) {
+    g.fillStyle=g.strokeStyle=color;
+    g.lineWidth=.4/scale;
+    g.beginPath();
+    for(const p of pts)g.lineTo(p.x,p.y-.76);
+    g.closePath();g.fill();g.stroke();
+  }
+  g.restore();
+}
 function showPreview(t, dt) {
   const ox = spawn.x,
     oz = spawn.z;
@@ -6940,6 +7051,7 @@ function showPreview(t, dt) {
       g.stroke();
     }
     g.restore();
+    if(picker.open) drawRideProfile(g,w,h,car.mesh);
     return;
   }
   const portraitScreen = innerWidth < 710 && innerHeight > 550;
@@ -6969,6 +7081,12 @@ function showPreview(t, dt) {
     innerWidth,
     innerHeight
   );
+  if(picker.open) {
+    camera.clearViewOffset();
+    const distance=Math.max(two?3.7:5.6,(two?2.8:5.3)/aspect);
+    camera.position.set(ox+.52,1.1+distance*.19,oz-distance);
+    camera.lookAt(ox+.52,.72,oz);
+  }
   updateSun(ox, oz, 0, PI);
   updateChunks(ox, oz, 2);
 }
