@@ -30,6 +30,9 @@ const {game,drive,tick,errors}=require('./browser.cjs');
     console.log(result);
     if(result.collision){
       assert.notDeepEqual(result.patrol,initial);
+      assert.equal(result.wanted,2);
+      assert.ok(await p.evaluate(()=>__rw.police.visible));
+      assert.ok(await p.evaluate(()=>!__rw.hitsCheckpoint(__rw.block.position.x+100,__rw.block.position.z,0,1)));
       await tick(p,2,true);
       assert.deepEqual(errors,[]);
       console.log('Pursuit with street traffic and roadblock OK');
