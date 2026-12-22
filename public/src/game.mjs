@@ -1165,7 +1165,10 @@ function ironPanels(rods) {
       [.029,.93],[.061,.93],[.061,.967],[.055,.967],
       [.055,.982],[.051,1.003],[.039,1.024],[.021,1.038],[0,1.043]
     ];
-    ironProfile = new THREE.LatheGeometry(outline.map(([x,y])=>new THREE.Vector2(x,y)),8);
+    // Thousands of identical bars share this mesh. Keep the cap and shaft
+    // silhouette on small devices without modelling each decorative collar.
+    const profile = lowMemory ? [outline[0],outline[5],outline[6],outline[9],outline[13]] : outline;
+    ironProfile = new THREE.LatheGeometry(profile.map(([x,y])=>new THREE.Vector2(x,y)),lowMemory ? 5 : 8);
     ironMaterial = new THREE.MeshPhongMaterial({color:0x596775,specular:0xbac6cd,shininess:32});
   }
   const mesh = new THREE.InstancedMesh(ironProfile,ironMaterial,rods.length);
@@ -2514,8 +2517,16 @@ function buildGarden(i,j,buildings) {
     const geometry = id < 2 ? new THREE.BoxGeometry(1,1,1) :
       id === 2 ? new THREE.CylinderGeometry(.1,.21,3,6) : new THREE.IcosahedronGeometry(1.65,0);
     const mesh = new THREE.InstancedMesh(geometry,lam(colors[id]),items.length);
-    items.forEach((matrix,index) => mesh.setMatrixAt(index,matrix));
-    mesh.frustumCulled = false;
+    // This Three.js version tests geometry bounds, not individual instances.
+    // Each batch owns its geometry, so include every transformed tree or fence.
+    geometry.computeBoundingBox();
+    const bounds = new THREE.Box3(), part = new THREE.Box3();
+    items.forEach((matrix,index) => {
+      mesh.setMatrixAt(index,matrix);
+      bounds.union(part.copy(geometry.boundingBox).applyMatrix4(matrix));
+    });
+    geometry.boundingSphere = bounds.getBoundingSphere(new THREE.Sphere());
+    mesh.frustumCulled = true;
     mesh.userData.garden = true;
     out.meshes.push(mesh);
   });
@@ -6993,7 +7004,7 @@ function followCamera(tx, tz, baseY, dt) {
     camera.updateProjectionMatrix();
   }
 }
-let previewAt = -Infinity;
+let previewAt = -Infinity, miniAt = -Infinity;
 let benchmarkRun;
 $('benchmark').onclick = () => {
   if (!started) { $('fpsResult').value = 'Start the game first.'; return; }
@@ -7285,8 +7296,10 @@ function frame(now) {
     $('speed').style.display =
       mode === 'car' && (!cockpit || car.mesh.userData.two || innerWidth < 730) ? 'flex' : 'none';
     var a = $('act');
-    a.textContent = mode === 'car' ? 'Utar' : nearbyTraffic() ? 'Switch · F' : nearCar() ? 'Baith' : 'Car bulao';
-    $('timer').textContent = fmt(elapsed);
+    const action = mode === 'car' ? 'Utar' : nearbyTraffic() ? 'Switch · F' : nearCar() ? 'Baith' : 'Car bulao';
+    if (a.textContent !== action) a.textContent = action;
+    const timer = $('timer'), timeText = fmt(elapsed);
+    if (timer.textContent !== timeText) timer.textContent = timeText;
     sendT += dt;
     if (sendT > 0.1) {
       sendT = 0;
@@ -7294,7 +7307,11 @@ function frame(now) {
       publishWorld();
     }
     statusCity();
-    drawMini(tx, tz);
+    // Limit canvas redraws only. Flat mode uses this call for the whole street.
+    if (flat || !lowMemory || quality !== 'lite' || now - miniAt >= 80) {
+      miniAt = now;
+      drawMini(tx, tz);
+    }
   }
   if (renderer) {
     skyUpdate(camera,started?moon.intensity/.77:1);
