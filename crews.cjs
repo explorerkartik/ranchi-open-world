@@ -19,6 +19,25 @@ function leave(ws){
     }
   }else describe(group);
 }
+function traffic(data){
+  if(!Array.isArray(data)||data.length!==4)return null;
+  const [x,z,cars,walkers]=data;
+  if(![x,z].every(n=>Number.isInteger(n)&&Math.abs(n)<=6000000))return null;
+  function valid(rows,max){
+    const slots=new Set(),ids=new Set();
+    if(!Array.isArray(rows)||rows.length>max)return false;
+    for(const row of rows){
+      if(!Array.isArray(row)||row.length!==8||!row.every(Number.isSafeInteger))return false;
+      const [id,X,Z,Y,H,V,state,slot]=row;
+      if(id<0||ids.has(id)||slot<0||slot>=max||slots.has(slot)||
+        Math.hypot(X-x,Z-z)>40000||Math.abs(Y)>19000||Math.abs(H)>6300||
+        Math.abs(V)>10000||state<0||state>400)return false;
+      slots.add(slot);ids.add(id);
+    }
+    return true;
+  }
+  return valid(cars,12)&&valid(walkers,22)?data:null;
+}
 const validStage=n=>Number.isInteger(n)&&n>=0&&n<=8;
 function receive(ws,m){
   const id=ws.playerId;
@@ -52,7 +71,7 @@ function receive(ws,m){
   const pose=p=>Array.isArray(p)&&p.length===4&&p.every(v=>Number.isFinite(v)&&Math.abs(v)<60000)?p:null;
   group.sent=now;
   group.stage=m.stage;
-  group.world={t:'world',stage:m.stage,clock:n(m.clock,24),seconds:n(m.seconds,1e9),
+  group.world={t:'world',traffic:traffic(m.traffic),stage:m.stage,clock:n(m.clock,24),seconds:n(m.seconds,1e9),
     weather:['Clear','Rain','Fog'].includes(m.weather)?m.weather:'Clear',
     wanted:Math.floor(n(m.wanted,3)),search:n(m.search,30),race:n(m.race,150),
     hold:n(m.hold,6),car:pose(m.car),block:pose(m.block)};

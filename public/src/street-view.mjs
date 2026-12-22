@@ -1,3 +1,4 @@
+import { streetHeight } from './crew-traffic.mjs';
 // Reuse the garage designs and articulated walkers. Bake each rigid group
 // once, keeping wheel pivots, brake lamps and walking joints independent.
 const paints = [2, 0, 7, 4, 1, 5];
@@ -115,12 +116,18 @@ export function createStreetView({ scene, makeCar, releaseVehicle, makeHuman, sw
       slot.mesh.visible = false;
     }
     for (const actor of actors) {
-      let slot = pool.find((s) => s.actor === actor) || pool.find((s) => !s.actor);
+      let slot = actor.remote ? pool[actor.slot] : pool.find((s) => s.actor === actor) || pool.find((s) => !s.actor);
       if (!slot) {
-        slot = create(pool.length);
-        pool.push(slot);
+        const index=actor.remote?actor.slot:pool.length;
+        while(pool.length<=index){
+          const next=create(pool.length);
+          next.mesh.visible=false;
+          pool.push(next);
+        }
+        slot=pool[index];
       }
       slot.actor = actor;
+      actor.slot=pool.indexOf(slot);
       const { mesh } = slot;
       mesh.visible = true;
       mesh.position.set(actor.x, actor.y, actor.z);
@@ -138,7 +145,7 @@ export function createStreetView({ scene, makeCar, releaseVehicle, makeHuman, sw
       for (const wheel of slot.wheels) wheel.rotation.x = car.travelled / slot.r;
     });
     renderPool(crowd, life.walkers, person, ({ mesh, blood }, p) => {
-      mesh.position.y = p.side - p.lane.road.width / 2 < (p.lane.road.cls!==4 || p.lane.road.templeLane ? 2.58 : .58) ? 0.16 : 0.02;
+      mesh.position.y = streetHeight(p);
       const age = 4 - (p.down || 0);
       const tilt = Math.min(1,(age/.46)**2,(p.down || 0)/.85);
       mesh.rotation.set(0,p.h,0);

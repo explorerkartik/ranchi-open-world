@@ -112,7 +112,7 @@ function serve(req, res) {
 const server = http.createServer(serve);
 
 /* ---------- multiplayer ---------- */
-const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 1024 });
+const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 4096 });
 const crews=require('./crews.cjs');
 const players = new Map(); // id -> state
 let nextId = 1;

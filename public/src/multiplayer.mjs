@@ -5,7 +5,7 @@ export function connectPlayers({ profile, state, join, remove, status, crew = ()
   const net = { ws: null, id: 0, on: false, others, connect, hello, send, handle, sendObject };
   let retries = 0;
   function sendObject(obj) {
-    if (net.on && net.ws.readyState === 1 && (obj.t !== 'st' || net.ws.bufferedAmount < 16384)) net.ws.send(JSON.stringify(obj));
+    if (net.on && net.ws.readyState === 1 && (!['st','world'].includes(obj.t) || net.ws.bufferedAmount < 16384)) net.ws.send(JSON.stringify(obj));
   }
   function send() {
     sendObject({ t: 'st', ...state() });

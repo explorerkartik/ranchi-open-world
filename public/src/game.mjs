@@ -1,3 +1,5 @@
+import { crewTraffic, streetPacket } from './crew-traffic.mjs';
+import { furnishHome } from './home.mjs';
 import { venues, buildVenue, venueContact } from './venues.mjs';
 import { signIn } from './cloud.mjs';
 import { chapters, fresh as freshCareer, objective, complete, spend, unlock, forecast, alertPolice, pursuit } from './career.mjs';
@@ -56,7 +58,7 @@ var cv = $('c');
 var renderer = null,
   flat = null;
 try {
-  renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: true });
+  renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: !(navigator.deviceMemory<=4) });
   renderer.setPixelRatio(
     Math.min(window.devicePixelRatio || 1, matchMedia('(pointer:coarse)').matches ? 1.25 : 1.65)
   );
@@ -2812,6 +2814,14 @@ function plaque(text, w, h, color) {
   return o;
 }
 function closestMall() {
+  if(!flat && mode==='foot' && !ride && P.level<1){
+    for(const v of venues){
+      if(!v.cost || !owns(v))continue;
+      const nx=Math.sin(v.h),nz=Math.cos(v.h);
+      if(Math.hypot(P.x-v.cx-8*nx,P.z-v.cz-8*nz)<9)
+        return {home:v,x:P.x,z:P.z,s:{id:'home'+v.id,name:v.name,nx,nz}};
+    }
+  }
   if (flat || mode !== 'foot' || ride) return null;
   let best = null,
     d = 14;
@@ -2838,7 +2848,9 @@ function visit() {
   if (insideMall) {
     let a = insideMall;
     leaveMall();
-    teleport(a.x, a.z, a.s);
+    if(a.home){
+      P.x=a.x;P.z=a.z;yaw=a.home.h;life.reset();updateLoc(P.x,P.z);
+    }else teleport(a.x, a.z, a.s);
     return;
   }
   let a = closestMall();
@@ -2864,6 +2876,8 @@ function visit() {
       accent = [0xb77b56, 0x254955, 0x704354, 0x825333, 0x4b665b][id % 5];
     let wood = [0xb58554, 0x8d7158, 0x674936, 0xb99b72][id % 4];
     const box = (w, h, d, c, x, y, z) => hm(new THREE.BoxGeometry(w, h, d), c, x, y, z, lobby);
+    if(a.home) lobby.blocked=furnishHome(a.home.id,box);
+    else {
     for (let i = -4; i <= 4; i++)
       for (let j = -5; j <= 5; j++) box(1.99, 0.12, 1.99, (i + j) % 2 ? 0x928e87 : 0x738285, 2 * i, -0.06, 2 * j);
     box(18, 0.2, 22, 0xe2ddcd, 0, 7, 0);
@@ -2933,6 +2947,7 @@ function visit() {
     exit.rotation.y = PI;
     exit.position.set(0, 3, 10.8);
     lobby.add(exit);
+    }
   }
   if (lobby.banner) {
     let o = lobby.banner;
@@ -4949,6 +4964,8 @@ function markStage(){
   $('cnt').textContent=career.stage+'/'+TOTAL;
   $('task').textContent=c?c[1]:'Free roam';
 }
+const mirrorTraffic=crewTraffic();
+let lastWorld=0;
 let crewIds=[], leader=0, shared=null, suspect=0;
 const following=()=>leader && leader!==net.id;
 $('crewPanel').hidden=!!window.ranchiAssets;
@@ -4983,12 +5000,12 @@ function crewMessage(m){
     alertPolice(career,m.level);
     if(patrol)patrol.visible=false;
     setCheckpoint(null);
-    suspect=checkpointDelay=0;
+    checkpointDelay=0;
     trail.length=0;
     return;
   }
   if(!following()||m.t!=='world')return;
-  shared=m;
+  shared=m;lastWorld=performance.now();
   const changed=m.stage!==career.stage;
   if(m.stage===career.stage+1)complete(career);
   else if(m.stage===2 && career.stage===3){career.stage=2;career.retry=true}
@@ -5002,6 +5019,7 @@ function publishWorld(){
   if(!leader||following())return;
   const {stage,clock,seconds,wanted,search,race,hold}=career;
   net.sendObject({t:'world',stage,clock,seconds,weather:conditions,wanted,search,race,hold,
+    traffic:crewIds.length>1&&!insideMall?streetPacket(life,mode==='car'?car:P):null,
     car:pose(patrol),block:pose(barricade)});
 }
 function teamObjective(dt,p,x,z){
@@ -5377,7 +5395,7 @@ function nearCar() {
   return car.present && mode === 'foot' && Math.hypot(P.x - car.x, P.z - car.z) < 8;
 }
 function callCar() {
-  if (insideMall) return toast('Exit the mall first');
+  if (insideMall) return toast('Exit the building first');
   if (ride || mode === 'car') return;
   if (hillLevel(P.x, P.z) > 0.1) return toast('Gaadi ke liye neeche road par aao');
   if (ride) return;
@@ -5494,6 +5512,7 @@ function shoveTraffic(t,dt) {
   const side=t.slideSide || (lateral<0?-1:1);
   const speed=Math.abs(car.v);
   impact(Math.max(0,speed-t.v*Math.cos(t.h-car.h)*sign));
+  if(t.remote)return;
   t.pushTime=.85;
   t.v=0;
   t.pushSpeed=Math.min(8,1.8+speed*.48);
@@ -5517,6 +5536,7 @@ function nearbyTraffic() {
   if(mode!=='foot'||ride||insideMall) return null;
   let best=null, d=nearCar()?Math.min(4.6,Math.hypot(P.x-car.x,P.z-car.z)):4.6;
   for(const t of life.cars) {
+    if(t.remote)continue; // Only the leader can take a shared car.
     const r=Math.hypot(t.x-P.x,t.z-P.z);
     if(r<d && t.y<.85 && Math.abs(t.y-P.level)<1.2 && Math.abs(t.v)<3) {best=t;d=r;}
   }
@@ -5869,7 +5889,8 @@ const trafficRings = [];
 const life = createStreetLife({ getRoads: localRoads, squares: trafficRings, clear: walkClear, random: mulberry(27) });
 const renderLife = flat ? null : createStreetView({ scene, makeCar, releaseVehicle, makeHuman, swing, shadow });
 function updateLife(dt, x, z) {
-  if (!insideMall) {
+  const traffic=following() && performance.now()-lastWorld<1500 && shared?.traffic;
+  if (!insideMall && !mirrorTraffic(life,traffic,dt,x,z)) {
     const visitors = [];
     if (mode === 'foot') visitors.push({ x: P.x, z: P.z, y: P.level, walking: true });
     if (car.present) visitors.push({ x: car.x, z: car.z, y: car.level, h: car.h, v: car.v, halfWidth:car.mesh.userData.W, halfLength:car.mesh.userData.L, player:true });
@@ -6526,9 +6547,9 @@ function updateLoc(x, z) {
   if (gate) $('visit').textContent = insideMall ? 'Exit · I' : 'Enter ' + gate.s.name + ' · I';
   if (insideMall) {
     $('loc').classList.remove('junction');
-    $('zone').textContent = 'Ranchi · Mall';
+    $('zone').textContent = gate.home?'Ranchi · Safe house':'Ranchi · Mall';
     locEl.textContent = gate.s.name;
-    $('nearbyPlace').textContent = 'Shopping arcade';
+    $('nearbyPlace').textContent = gate.home?'Home · Exit with I':'Shopping arcade';
     return;
   }
   showBoards(x, z);
@@ -6644,6 +6665,7 @@ const viewAnchor = new THREE.Vector3(),
   nextCamera = new THREE.Vector3();
 function applyQuality(value) {
   if (flat) return;
+  if(value==='auto' && navigator.deviceMemory<=4)value='lite';
   quality = value;
   qualityConfig = qualitySettings(value, compact, devicePixelRatio || 1);
   RR = qualityConfig.roads;
@@ -6949,6 +6971,8 @@ function frame(now) {
         if (insideMall) {
           nx = clamp(nx, insideMall.x - 6.6, insideMall.x + 6.6);
           nz = clamp(nz, insideMall.z - 10, insideMall.z + 10);
+          if(lobby.blocked?.(nx-insideMall.x,P.z-insideMall.z))nx=P.x;
+          if(lobby.blocked?.(nx-insideMall.x,nz-insideMall.z))nz=P.z;
         } else if (!flat && summit && Math.hypot(nx - summit.x, nz - summit.z) < 8) {
           nx = P.x;
           nz = P.z;

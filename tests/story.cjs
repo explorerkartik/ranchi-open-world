@@ -51,6 +51,11 @@ async function join(p){
     await b.waitForTimeout(200);
     await tick(b,5);
     assert.equal(await b.evaluate(()=>__rw.weather),'Rain');
+    const ids=p=>p.evaluate(()=>[__rw.life.cars,__rw.life.walkers].map(a=>a.map(t=>t.id)));
+    assert.ok((await ids(a)).every(list=>list.length));
+    assert.deepEqual(await ids(b),await ids(a));
+    assert.ok(await b.evaluate(()=>__rw.life.cars[0].remote));
+    console.log('Crew cars and walkers OK');
     await b.evaluate(()=>__rw.arrive(false));
     await tick(b,9);
     await a.waitForFunction(()=>[...__rw.others.values()].some(o=>Math.hypot(o.tx-__rw.pickups[0].x,o.tz-__rw.pickups[0].z)<8),null,{polling:80});
@@ -92,8 +97,27 @@ async function join(p){
     }
     await a.click('#again');
     await a.click('#pauseCity');
-    await a.selectOption('#property','1');
-    await a.click('#home');
+    for(const id of ['0','2','3','1']){
+      await a.selectOption('#property',id);
+      await a.click('#home');
+      await a.click('#home');
+      await tick(a,4);
+      const pos=()=>a.evaluate(()=>[__rw.P.x,__rw.P.z]);
+      const door=await pos();
+      await a.click('#visit');
+      await tick(a,3,id==='1');
+      assert.equal(await a.evaluate(()=>__rw.P.level),160);
+      await a.keyboard.down('w');
+      await tick(a,60);
+      await a.keyboard.up('w');
+      const room=await pos();
+      assert.ok(room[1]-door[1]>3 && room[1]-door[1]<6);
+      await a.keyboard.press('i');
+      await tick(a,2);
+      assert.deepEqual(await pos(),door);
+      await a.click('#pauseCity');
+    }
+    console.log('Four homes, furniture and exit OK');
     await a.selectOption('#branch','5');
     assert.equal(await a.locator('#dealer option').count(),4);
     await a.click('#buy');
