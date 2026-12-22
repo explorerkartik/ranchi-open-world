@@ -3,24 +3,24 @@ const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 
 export function engineSound({ speed = 0, pedal = 0, model = 1, fuel = 100, driving = true } = {}) {
   const v = Math.abs(speed), load = clamp(Math.abs(pedal), 0, 1);
-  const electric = model === 13, bike = model >= 12;
-  if (!driving || fuel <= 0) return { frequency: 40, harmonic: 80, cutoff: 500, volume: 0 };
+  const electric = model === 13, bike = model >= 12, diesel = [2,5,6,10].includes(model);
+  const enabled = driving && fuel > 0;
   if (electric) {
-    // Electric motors are quiet at rest and produce a rising whine under load.
-    const frequency = 85 + v * 12 + load * 58;
-    return { frequency, harmonic: frequency * 2, cutoff: 1200, volume: clamp(v / 8 + load * 0.4, 0, 1) * 0.045 };
+    const frequency = 74 + v * 8;
+    return { electric, frequency, harmonic: frequency * 2, cutoff: 540, mix: .06,
+      volume: enabled ? Math.min(1,v/9 + load*.15)*.018 : 0 };
   }
-  // Approximate RPM with automatic gear changes rather than a flat idle tone.
-  const gearSpeed = bike ? 7 : 10;
-  const gear = Math.floor(v / gearSpeed);
-  const rev = clamp((v - gear * gearSpeed) / gearSpeed + load * 0.3, 0, 1.25);
-  const frequency = (bike ? 35 : 29) + rev * (bike ? 94 : 75) + Math.min(gear, 5) * 5;
-  return {
-    frequency,
-    harmonic: frequency * (bike ? 2 : 3),
-    cutoff: 210 + rev * 680 + load * 330,
-    volume: 0.07 + load * 0.075 + Math.min(v / 30, 1) * 0.035
-  };
+  // Approximate a locked transmission above launch speed. Keep the scooter on a CVT.
+  const ratios = bike ? [510,350,253,200,163,140] : [370,234,165,124,97,80];
+  const gear = (bike ? [8,13,19,25,31] : [10,17,25,34,44]).filter(t=>v>=t).length;
+  const idle = bike ? 1350 : diesel ? 730 : 850;
+  const rpm = model===12 ? idle + Math.min(4100,v*320) + load*1400 :
+    Math.min(diesel ? 3950 : 6600, Math.max(idle, v*ratios[gear]*(diesel ? .8 : 1)) + load*(250+550*Math.exp(-v/4)));
+  const frequency = rpm / (bike ? 60 : model===11 ? 20 : 30);
+  return { frequency, harmonic: frequency * (bike ? .5 : 2), gear, diesel,
+    mix: diesel ? .38 : bike ? .46 : .23,
+    cutoff: 155 + rpm*.055 + load*(diesel ? 170 : 225),
+    volume: enabled ? .033 + .046*load + Math.min(v/35,1)*.012 : 0 };
 }
 
 export function createVehicleAudio(getContext = () => globalThis.AudioContext || globalThis.webkitAudioContext) {
@@ -52,8 +52,23 @@ export function createVehicleAudio(getContext = () => globalThis.AudioContext ||
   function createEngine() {
     const low = ctx.createOscillator(), high = ctx.createOscillator();
     const mix = ctx.createGain(), filter = ctx.createBiquadFilter(), volume = ctx.createGain();
-    low.type = 'triangle';
-    high.type = 'sawtooth';
+    low.type = high.type = 'sine';
+    // A short pressure pulse with decaying harmonics, plus filtered intake noise.
+    const waves = ctx.createPeriodicWave && [ [0,1,.49,.28,.13,.08,.04], [0,1,.68,.47,.35,.21,.11,.06] ]
+      .map(a=>ctx.createPeriodicWave(new Float32Array(a.length), Float32Array.from(a)));
+    let air;
+    if (ctx.createBufferSource) {
+      const noise = ctx.createBufferSource(), buffer = ctx.createBuffer(1,ctx.sampleRate*2,ctx.sampleRate);
+      const samples = buffer.getChannelData(0);
+      for (let i=0;i<samples.length;i++) samples[i]=Math.random()*2-1;
+      air = ctx.createGain();
+      air.gain.value=0;
+      noise.buffer=buffer;
+      noise.loop=true;
+      noise.connect(air);
+      air.connect(filter);
+      noise.start();
+    }
     low.frequency.value = 30;
     high.frequency.value = 90;
     mix.gain.value = 0.32;
@@ -68,17 +83,28 @@ export function createVehicleAudio(getContext = () => globalThis.AudioContext ||
     volume.connect(ctx.destination);
     low.start();
     high.start();
-    return { low, high, filter, volume };
+    return { low, high, filter, volume, mix, waves, air, shiftUntil: 0 };
   }
   function update(state) {
     if (!ctx || ctx.state !== 'running') return;
     const sound = engineSound(state);
     if (!engine && !sound.volume) return;
     if (!engine) engine = createEngine();
-    ramp(engine.low.frequency, sound.frequency);
-    ramp(engine.high.frequency, sound.harmonic);
+    const profile = sound.electric ? 'ev' : sound.diesel ? 'diesel' : 'petrol';
+    if (engine.profile !== profile) {
+      if (sound.electric || !engine.waves) engine.low.type='sine';
+      else engine.low.setPeriodicWave(engine.waves[Number(sound.diesel)]);
+      engine.profile=profile;
+    }
+    if (sound.gear > engine.gear) engine.shiftUntil=ctx.currentTime+.115;
+    engine.gear=sound.gear;
+    const flutter = sound.electric ? 1 : 1 + .005*Math.sin(ctx.currentTime*31)+.003*Math.sin(ctx.currentTime*47);
+    if(engine.air) ramp(engine.air.gain, sound.electric ? .42 : .55 + .85*Math.abs(state.pedal||0));
+    ramp(engine.mix.gain,sound.mix);
+    ramp(engine.low.frequency, sound.frequency*flutter,.095);
+    ramp(engine.high.frequency, sound.harmonic*flutter,.095);
     ramp(engine.filter.frequency, sound.cutoff);
-    ramp(engine.volume.gain, sound.volume, 0.045);
+    ramp(engine.volume.gain, sound.volume*(ctx.currentTime<engine.shiftUntil ? .55 : 1), 0.065);
   }
   function silence() {
     if (engine && ctx.state !== 'closed') ramp(engine.volume.gain, 0, 0.025);
