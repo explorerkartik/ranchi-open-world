@@ -232,7 +232,10 @@ export function createGarage({ hm, lam, canvasTex, sharedMaterials }) {
       g.add(part);
       return part;
     }
-    const paint = new THREE.MeshPhongMaterial({
+    const expedition=type===6||type===10;
+    const paint = expedition ? new THREE.MeshStandardMaterial({
+      color:col,roughness:.36,metalness:.26,envMap:skyReflections,envMapIntensity:.53
+    }) : new THREE.MeshPhongMaterial({
       color: col,
       shininess: 105,
       specular: 0xa5b6c5,
@@ -560,7 +563,34 @@ export function createGarage({ hm, lam, canvasTex, sharedMaterials }) {
       lamp(0.155, 0.022, 0.04, side * 0.56, 0.436, dz - 0.01, tail);
       for (let j = 0; j < 5; j++) box(0.012, 0.062, 0.028, dark, side * (0.16 + 0.06 * j), 0.38, dz);
     }
-    if (type === 6 || type === 10) {
+    if (expedition) {
+      const rubber=new THREE.MeshStandardMaterial({color:0x242125,roughness:.88});
+      const alloy=new THREE.MeshStandardMaterial({color:0x899197,metalness:.72,roughness:.37,
+        envMap:skyReflections,envMapIntensity:.85});
+      // One instanced draw per repeating detail, including the staggered tread.
+      function wheelDetail(count,material,dimensions,position){
+        const parts=new THREE.InstancedMesh(new THREE.BoxGeometry(...dimensions),material,count);
+        const part=new THREE.Object3D();
+        for(let i=0;i<count;i++){
+          const [angle,r,depth,tilt]=position(i);
+          part.position.set(r*Math.cos(angle),belt-.015+r*Math.sin(angle),-L-depth);
+          part.rotation.set(0,tilt,angle,'ZXY');
+          part.updateMatrix();parts.setMatrixAt(i,part.matrix);
+        }
+        g.add(parts);
+      }
+      wheelDetail(72,rubber,[.041,.06,.124],i=>[i*PI/36,.361,i%2?.217:.095,i%2?.11:-.11]);
+      wheelDetail(6,alloy,[.141,.061,.028],i=>[i*PI/3,.141,.326,0]);
+      wheelDetail(6,rubber,[.025,.025,.014],i=>[i*PI/3,.064,.34,0]);
+      const canvas=canvasTex(128,128,c=>{
+        c.fillStyle='#aaaaaa';c.fillRect(0,0,128,128);
+        c.fillStyle='#eeeeee';
+        for(let i=0;i<128;i+=4){
+          c.fillRect(i,0,1,128);c.fillRect(0,i,128,1);
+        }
+      });
+      canvas.repeat.set(4,3);
+      const fabric=new THREE.MeshStandardMaterial({color:0x997956,map:canvas,bumpMap:canvas,bumpScale:.001,roughness:.93});
       // Roof basket, expedition cases, rear access ladder and tow eyes.
       const mid=(R+F)/2, span=F-R;
       for(const side of [-1,1]){
@@ -585,7 +615,16 @@ export function createGarage({ hm, lam, canvasTex, sharedMaterials }) {
       box(.48,.32,.79,0x515b36,.32,H+.23,mid);
       const roll=hm(new THREE.CylinderGeometry(.16,.16,.66,16),0x977953,-.27,H+.23,mid-.22,g);
       roll.rotation.z=PI/2;
-      for(const x of [-.47,-.09,.32])box(.043,.336,.81,dark,x,H+.23,mid);
+      roll.material=fabric;
+      for(const x of [-.47,-.09]){
+        const strap=hm(new THREE.TorusGeometry(.162,.014,6,24),dark,x,H+.23,mid-.22,g);
+        strap.rotation.y=PI/2;
+      }
+      for(const x of [.19,.45]){
+        box(.022,.063,.148,dark,x,H+.403,mid);
+        box(.104,.027,.148,dark,x,H+.433,mid);
+      }
+      box(.043,.336,.81,dark,.32,H+.23,mid);
       for (let [r, z, c] of [
         [0.36, 0.156, dark],
         [0.23, 0.291, 0x81909c],
@@ -600,6 +639,7 @@ export function createGarage({ hm, lam, canvasTex, sharedMaterials }) {
           -L - z,
           g
         );
+        tire.material=c===dark?rubber:alloy;
         tire.rotation.x = PI / 2;
       }
       for (let s of [-1, 1]) box(0.2, 0.083, L * 0.82, 0x323640, s * W, 0.31, 0);
