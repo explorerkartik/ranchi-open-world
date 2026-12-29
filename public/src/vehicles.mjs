@@ -24,7 +24,11 @@ export function createGarage({ hm, lam, canvasTex, sharedMaterials }) {
   function roll(g, d, s) {
     g.userData.wheels.forEach((w) => {
       w.spin.rotation.x += d / w.r;
-      if (w.front) w.pivot.rotation.y = -s;
+      if(w.front){
+        const base=handling[g.userData.model][4];
+        const tangent=Math.tan(s);
+        w.pivot.rotation.y=-Math.atan2(base*tangent,base+w.pivot.position.x*tangent);
+      }
     });
   }
   // Six procedurally shaded sky/streetscape faces, shared across paint materials.
@@ -237,10 +241,10 @@ export function createGarage({ hm, lam, canvasTex, sharedMaterials }) {
       color:col,roughness:.36,metalness:.26,envMap:skyReflections,envMapIntensity:.53
     }) : new THREE.MeshPhongMaterial({
       color: col,
-      shininess: 105,
+      shininess: type===11?145:116,
       specular: 0xa5b6c5,
       envMap: skyReflections,
-      reflectivity: 0.22,
+      reflectivity: type===11 ? .32 : .25,
       combine: THREE.MixOperation
     });
     shell(
@@ -271,11 +275,11 @@ export function createGarage({ hm, lam, canvasTex, sharedMaterials }) {
       new THREE.MeshPhongMaterial({
         color: 0x294656,
         envMap: skyReflections,
-        reflectivity: 0.29,
+        reflectivity: 0.36,
         combine: THREE.MixOperation,
         shininess: 110,
         transparent: true,
-        opacity: 0.62,
+        opacity: 0.67,
         depthWrite: false
       }),
       true

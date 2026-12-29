@@ -112,3 +112,44 @@ test('One-way approaches respect both OSM directions, including clipped lanes', 
     assert.equal(buildLanes([s],[]).lanes.length,1);
   }
 });
+
+test('Crossing checks approaching vehicles, then completes onto the opposite pavement',()=>{
+  const r={...road(0,0,0,40,8),cls:3};
+  const p=newWalker(buildLanes([r],[]).lanes[0],.5,fixed,5);
+  p.zebra=true;
+  const start=p.home;
+  step(24,dt=>walkNPC(p,dt,[{x:2,z:2,v:8,h:0}],()=>true));
+  assert.equal(p.side,start);
+  step(180,dt=>walkNPC(p,dt,[],()=>true));
+  assert.equal(p.home,-start);
+  assert.equal(p.side,-start);
+  assert.equal(p.crossing,false);
+});
+
+test('Drivers yield at crossings and only honk after a sustained vehicle blockage',()=>{
+  const net=buildLanes([road(0,0,0,100)],[]),lane=net.lanes[0];
+  const c=newDriver(lane,.1,net,fixed,3);
+  const obstacle={x:c.x,z:c.z+5.5,h:0,v:0,walking:true,crossing:true,home:6};
+  let count=0;
+  function check(dt){driveNPC(c,dt,[obstacle]);if(c.honk)count++}
+  step(180,check);
+  assert.equal(count,0);
+  obstacle.walking=false;
+  step(210,check);
+  assert.equal(count,1);
+});
+test('Full roadside footprints reject intersecting lanes and chowk interiors',async()=>{
+  const {clearSite}=await import('../public/src/streetscape.mjs');
+  const roads=()=>[{width:8,axis:'x'},{width:12,axis:'z'}];
+  const dist=(s,x,z)=>Math.abs(s.axis==='x'?x:z);
+  assert.equal(clearSite(5,10,1.9,roads,dist,[]),false);
+  assert.equal(clearSite(8,7,1.9,roads,dist,[]),false);
+  assert.equal(clearSite(8,10,1.9,roads,dist,[]),true);
+  assert.equal(clearSite(8,10,1.9,roads,dist,[{x:9,z:9,radius:8}]),false);
+});
+test('Audio gain rolls off with listener distance',async()=>{
+  const {attenuation}=await import('../public/src/vehicle-audio.mjs');
+  assert.equal(attenuation(0),1);
+  assert.equal(attenuation(10),.5);
+  assert.ok(attenuation(42)<.06);
+});

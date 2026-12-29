@@ -2,7 +2,8 @@
 export function streetHeight(p){
   if(p.remote)return p.y;
   const r=p.lane.road;
-  return p.side-r.width/2 < (r.cls!==4||r.templeLane?2.58:.58) ? .16 : .02;
+  if(p.crossing&&Math.abs(p.side)<r.width/2)return .052;
+  return Math.abs(p.side)-r.width/2 < (r.cls!==4||r.templeLane?2.58:.58) ? .16 : .02;
 }
 export function streetPacket(life,focus){
   const cm=n=>Math.round(n*100);

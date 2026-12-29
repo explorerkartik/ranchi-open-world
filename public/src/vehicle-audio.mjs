@@ -1,6 +1,10 @@
 // Procedural audio: no downloads or recorded vehicle samples required.
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 
+export function attenuation(distance=0){
+  return 1/(1+(Math.max(0,distance)/10)**2);
+}
+
 export function engineSound({ speed = 0, pedal = 0, model = 1, fuel = 100, driving = true } = {}) {
   const v = Math.abs(speed), load = clamp(Math.abs(pedal), 0, 1);
   const electric = model === 13, bike = model >= 12, diesel = [2,5,6,10].includes(model);
@@ -104,9 +108,86 @@ export function createVehicleAudio(getContext = () => globalThis.AudioContext ||
     ramp(engine.low.frequency, sound.frequency*flutter,.095);
     ramp(engine.high.frequency, sound.harmonic*flutter,.095);
     ramp(engine.filter.frequency, sound.cutoff);
-    ramp(engine.volume.gain, sound.volume*(ctx.currentTime<engine.shiftUntil ? .55 : 1), 0.065);
+    ramp(engine.volume.gain, sound.volume*attenuation(state.distance)*(ctx.currentTime<engine.shiftUntil ? .55 : 1), 0.065);
   }
-  function silence() {
+  // Reuse one generated noise buffer. Continuous voices are mixed at 20 Hz.
+  let noise, beds, bus, nextMix=0, nextHorn=0, stride=0;
+  function environment(){
+    if(bus)return;
+    bus=ctx.createGain();bus.connect(ctx.destination);
+    noise=ctx.createBuffer(1,ctx.sampleRate*2,ctx.sampleRate);
+    const data=noise.getChannelData(0);
+    for(let i=0;i<data.length;i++)data[i]=Math.random()*2-1;
+    function loop(hz,q){
+      const source=ctx.createBufferSource(),filter=ctx.createBiquadFilter(),volume=ctx.createGain();
+      source.buffer=noise;source.loop=true;
+      filter.type='bandpass';filter.frequency.value=hz;filter.Q.value=q;
+      volume.gain.value=0;
+      source.connect(filter);filter.connect(volume);volume.connect(bus);source.start(0,Math.random());
+      return {filter,volume};
+    }
+    beds=[loop(3200,.52),loop(510,2.8),loop(1040,13),loop(2900,4),loop(135,1.5)];
+  }
+  function burst(hz,level,duration){
+    if(!bus||level<.0001)return;
+    const t=ctx.currentTime,src=ctx.createBufferSource(),f=ctx.createBiquadFilter(),v=ctx.createGain();
+    src.buffer=noise;f.type='lowpass';f.frequency.value=hz;
+    v.gain.setValueAtTime(level,t);v.gain.exponentialRampToValueAtTime(.00005,t+duration);
+    src.connect(f);f.connect(v);v.connect(bus);
+    src.onended=()=>{src.disconnect();f.disconnect();v.disconnect()};
+    src.start(t,Math.random());src.stop(t+duration+.01);
+  }
+  function crash(speed,distance){
+    if(ctx?.state!=='running'||!ctx.createBufferSource)return;
+    environment();
+    const hit=attenuation(distance)*Math.min(1,speed/18);
+    burst(460,1.2*hit,.38);burst(5200,.41*hit,.14);
+    tone(79,.19,.14*hit,'triangle',370);
+  }
+  function street(dt,listener,life,c,pace,raining,indoors){
+    if(ctx?.state!=='running'||!ctx.createBufferSource)return;
+    environment();
+    const t=ctx.currentTime;
+    const gain=p=>attenuation(Math.hypot(listener.x-p.x,listener.z-p.z,listener.y-(p.y??p.level??0)));
+    if(pace>.35){
+      stride+=dt*pace/(pace>4?1.56:.84);
+      if(stride>=1){stride%=1;burst(650+Math.random()*320,.47*attenuation(indoors?listener.y-160:listener.y),.12)}
+    }else stride=0;
+    if(!indoors&&t>nextHorn)for(const a of life.cars){
+      if(!a.honk)continue;
+      const g=gain(a);
+      if(g>.02){
+        nextHorn=t+1.5;
+        tone(365,.23,.125*g,'sawtooth',1400);tone(462,.21,.1*g,'triangle');
+        break;
+      }
+    }
+    if(t<nextMix)return;
+    nextMix=t+.05;
+    ramp(bus.gain,1,.04);
+    let crowd=0,motors=0,brakes=0;
+    if(!indoors){
+      for(const w of life.walkers)if(!w.down)crowd+=gain(w)*(w.chat?1:.28);
+      for(const a of life.cars){
+        const g=gain(a);
+        motors+=g*Math.min(1,.16+a.v/13);
+        if(a.brake)brakes+=g*Math.min(1,a.v/8);
+
+      }
+    }
+    const slip=c?Math.min(1,Math.abs(c.side||0)/5):0;
+    const local=c?gain(c):0;
+    if(c?.braking)brakes+=local*Math.min(1,Math.abs(c.v)/8);
+    ramp(beds[0].volume.gain,raining?(indoors ? .008 : .057):0,.25);
+    ramp(beds[1].volume.gain,.15*Math.min(1,crowd));
+    ramp(beds[1].filter.frequency,420+95*Math.sin(t*8)+74*Math.sin(t*17));
+    ramp(beds[2].volume.gain,.72*slip*local);
+    ramp(beds[2].filter.frequency,810+465*slip+55*Math.sin(42*t));
+    ramp(beds[3].volume.gain,.12*Math.min(1,brakes));
+    ramp(beds[4].volume.gain,.23*Math.min(1,motors));
+  }
+  function silence(engineOnly=false) {
+    if(!engineOnly&&bus&&ctx.state!=='closed'){ramp(bus.gain,0,.018);nextMix=0}
     if (engine && ctx.state !== 'closed') ramp(engine.volume.gain, 0, 0.025);
   }
   function tone(hz, duration, gain, type = 'sine', cutoff = 2200) {
@@ -135,5 +216,5 @@ export function createVehicleAudio(getContext = () => globalThis.AudioContext ||
     tone(bike ? 570 : 494, 0.42, 0.15, 'triangle', 1850);
     return true;
   }
-  return { unlock, update, silence, horn, tone };
+  return { unlock, update, silence, horn, tone, street, crash };
 }

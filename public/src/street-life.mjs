@@ -159,6 +159,7 @@ function plan(car, network, random) {
 
 export function driveNPC(car, dt, obstacles, network, random = Math.random) {
   if (!(dt > 0)) return;
+  car.honk=false;
   if (car.pushTime > 0) {
     car.pushTime -= dt;
     car.brake = true;
@@ -173,6 +174,9 @@ export function driveNPC(car, dt, obstacles, network, random = Math.random) {
   }
   let target = car.cruise * (car.visibilityFactor ?? 1), gap = Infinity, length = 0, prev = car;
   car.waiting = null;
+  car.hornDelay=Math.max(0,(car.hornDelay||0)-dt);
+  let blocked=false;
+  const heading=car.h;
   for (const p of car.path) {
     length += distance(prev, p);
     if (length > 48) break;
@@ -193,7 +197,7 @@ export function driveNPC(car, dt, obstacles, network, random = Math.random) {
     if (o === car || Math.abs((o.y || 0) - car.y) > 1.8) continue;
     const x = o.x - car.x, z = o.z - car.z;
     const along = x * dx + z * dz, side = Math.abs(x * dz - z * dx);
-    if (along <= 0 || along > 24 || side > (o.walking ? 1.45 : 2.06)) continue;
+    if (along <= 0 || along > 32 || side > (o.crossing ? Math.max(1.5,Math.abs(o.home)+.2) : o.walking ? 1.45 : 2.06)) continue;
     const parallel = Math.cos((o.h || 0) - car.h);
     const clearance = o.walking ? 3.4 : 5.45;
     // On intersecting paths give priority to the nearer driver, using id
@@ -202,12 +206,22 @@ export function driveNPC(car, dt, obstacles, network, random = Math.random) {
       const other = -x * Math.sin(o.h) - z * Math.cos(o.h);
       if (other > 0 && (along < other || (along === other && car.id < o.id))) continue;
     }
-    gap = Math.min(gap, Math.max(0, along - clearance));
+    const room=Math.max(0,along-clearance);
+    if(room<gap){
+      const ahead=Math.max(0,(o.v||0)*parallel);
+      target=Math.min(target,Math.sqrt(ahead*ahead+7*room),room/(car.visibilityFactor<1?1.55:1.1));
+      blocked=!o.walking&&!o.waiting&&room<5&&ahead<.8;
+      gap=room;
+    }
   }
   target = Math.min(target, Math.sqrt(8 * gap), gap * 1.6);
   if (gap < 0.06) target = 0;
   car.brake = target < car.v - 0.1 || target === 0;
   car.v = Math.max(0, Math.min(gap / dt, car.v + clamp(target - car.v, -6 * dt, 2.8 * dt)));
+  car.blocked=blocked&&!car.waiting&&car.v<1?(car.blocked||0)+dt:0;
+  if(car.blocked>2.35+(car.id%4)*.51&&!car.hornDelay){
+    car.honk=true;car.hornDelay=9+car.id%6;car.blocked=0;
+  }
   let step = car.v * dt;
   while (step > 0 && car.path.length) {
     const p = car.path[0], d = distance(p, car);
@@ -222,6 +236,8 @@ export function driveNPC(car, dt, obstacles, network, random = Math.random) {
     car.travelled += advance;
     car.remaining -= advance;
   }
+  const steering=Math.atan((car.h-heading)*2.6/(dt*Math.max(2,car.v)));
+  car.steer=(car.steer||0)+(clamp(steering,-.51,.51)-(car.steer||0))*(1-Math.exp(-dt*9));
 }
 
 function curb(lane, along, side) {
@@ -239,6 +255,40 @@ export function newWalker(lane, fraction, random, id) {
     v: 0, h: Math.atan2(dir * lane.dx, dir * lane.dz), pace: 1.05 + 0.62 * random(),
     walking: true, escape: 0, rest: 0
   };
+}
+
+// Walk only on a marked, undivided crossing. Project approaching vehicles
+// onto the crossing line, including vehicles reversing toward it.
+export function canCross(p,vehicles){
+  const l=p.lane;
+  const x=l.a.x+l.dx*p.along,z=l.a.z+l.dz*p.along;
+  const duration=2*Math.abs(p.home)/1.95;
+  for(const c of vehicles){
+    if(Math.abs(c.y||0)>1.5)continue;
+    const gap=(c.x-x)*l.dx+(c.z-z)*l.dz;
+    const across=(c.x-x)*l.dz-(c.z-z)*l.dx;
+    if(Math.abs(across)>Math.abs(p.home)+2)continue;
+    const v=c.v*(Math.sin(c.h)*l.dx+Math.cos(c.h)*l.dz);
+    if(Math.abs(gap)<3.7||(gap*v<0&&Math.abs(gap)<4+Math.abs(v)*(duration+.65)))return false;
+  }
+  return true;
+}
+function talk(walkers){
+  for(let i=0;i<walkers.length;i++){
+    const a=walkers[i];
+    if(a.down||a.escape||a.chatDelay||a.crossing||a.rest)continue;
+    for(let j=i+1;j<walkers.length;j++){
+      const b=walkers[j];
+      if(b.down||b.escape||b.chatDelay||b.crossing||b.rest||a.lane.road!==b.lane.road)continue;
+      const d=distance(a,b);
+      if(d<.83||d>2.6)continue;
+      const angle=Math.atan2(b.x-a.x,b.z-a.z);
+      a.chatHeading=angle;b.chatHeading=angle+Math.PI;
+      a.chat=b.chat=2+(a.id%4)*.55;
+      a.chatDelay=b.chatDelay=19;
+      break;
+    }
+  }
 }
 
 export function walkNPC(p, dt, vehicles, clear) {
@@ -260,6 +310,7 @@ export function walkNPC(p, dt, vehicles, clear) {
     const lateral = Math.abs(x * Math.cos(c.h) - z * Math.sin(c.h));
     if (speed > 0.6 && ahead >= -speed * dt && ahead <= (c.halfLength || 2.16) + 0.22 &&
         lateral <= (c.halfWidth || 0.9) + 0.2) {
+      p.chat=0;
       p.down = 4;
       p.playerHit = !!c.player;
       p.v = 0;
@@ -273,7 +324,39 @@ export function walkNPC(p, dt, vehicles, clear) {
       break;
     }
   }
-  const side = p.escape ? p.home + 2.15 : p.home;
+  p.chatDelay=Math.max(0,(p.chatDelay||0)-dt);
+  p.chat=p.escape?0:Math.max(0,(p.chat||0)-dt);
+  p.crossDelay=Math.max(0,(p.crossDelay||0)-dt);
+  if(p.chat){
+    const a=p.chatHeading-p.h;
+    p.h+=Math.atan2(Math.sin(a),Math.cos(a))*Math.min(1,dt*6);
+    p.v=0;return;
+  }
+  if(p.zebra&&!p.crossing&&!p.escape&&!p.crossDelay&&Math.abs(p.along-lane.length/2)<.22){
+    const landing=curb(lane,p.along,-p.home);
+    if(clear(landing)&&canCross(p,vehicles)){
+      p.crossing=true;p.rest=0;
+    }else{
+      p.wait=(p.wait||0)+dt;
+      if(p.wait<3){p.v=0;return}
+      p.wait=0;p.crossDelay=10;
+    }
+  }
+  if(p.crossing){
+    const speed=p.escape?3.95:1.95;
+    const goal=-p.home;
+    const offset=p.side+clamp(goal-p.side,-speed*dt,speed*dt);
+    const next=curb(lane,p.along,offset);
+    const a=Math.atan2(next.x-p.x,next.z-p.z)-p.h;
+    p.h+=Math.atan2(Math.sin(a),Math.cos(a))*Math.min(1,dt*12);
+    Object.assign(p,next,{side:offset,v:speed});
+    if(Math.abs(offset-goal)<.001){
+      p.crossing=false;p.crossDelay=18;p.home=goal;p.wait=0;
+    }
+    return;
+  }
+  const side=p.escape?p.home+Math.sign(p.home)*2.15:p.home;
+
   const move = (p.escape ? 3.7 : p.rest ? 0 : p.pace) * dt;
   let along = p.along + move * p.dir;
   let offset = p.side + clamp(side - p.side, -1.65 * dt, 3.5 * dt);
@@ -300,7 +383,7 @@ export function walkNPC(p, dt, vehicles, clear) {
 
 // Medium ambient traffic, independent of pedestrians and online players.
 const trafficLimit = lite => lite ? 7 : 12;
-export function createStreetLife({ getRoads, squares, clear, random = Math.random }) {
+export function createStreetLife({ crossingSite=()=>false, getRoads, squares, clear, random = Math.random }) {
   let network, center, nextId = 0, refill = 0;
   const cars = [], walkers = [];
   function reset() {
@@ -336,12 +419,21 @@ export function createStreetLife({ getRoads, squares, clear, random = Math.rando
       }
       if (walkers.length < maxPeople && d < 109 && lane.road.y1 == null && lane.length > 7) {
         const p = newWalker(lane, f, random, ++nextId);
+        p.zebra=lane.length>23&&crossingSite(lane.road)&&Math.abs(Math.hypot(lane.road.x2-lane.road.x1,lane.road.z2-lane.road.z1)-lane.length)<.01;
+        if(p.zebra&&p.id%3)p.dir=f<.5?1:-1;
         if (walkers.every((o) => distance(o, p) > 5) && visitors.every((o) => distance(o, p) > 4) &&
             clear(p) && [1, -1].some((sign) =>
               [1, 2, 3].every((s) => {
                 const t = p.along + sign * s;
                 return t > 0.45 && t < lane.length - 0.45 && clear(curb(lane, t, p.home));
-              }))) walkers.push(p);
+              }))){
+          walkers.push(p);
+          // Seed one conversation in a free stretch, within the existing cap.
+          if(fresh&&walkers.length===1&&!p.zebra&&p.along+2<lane.length){
+            const friend=newWalker(lane,(p.along+1.53)/lane.length,random,++nextId);
+            if(clear(friend)&&visitors.every(o=>distance(o,friend)>4))walkers.push(friend);
+          }
+        }
       }
       if (cars.length >= maxCars && walkers.length >= maxPeople) break;
     }
@@ -363,6 +455,7 @@ export function createStreetLife({ getRoads, squares, clear, random = Math.rando
       }
       if (cars.length < (trafficLimit(lite)) || walkers.length < (lite ? 12 : 22))
         populate(focus, visitors, lite, fresh);
+      talk(walkers);
       refill = 0.7;
     }
     const vehicles = cars.concat(visitors.filter((o) => !o.walking));

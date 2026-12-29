@@ -42,7 +42,9 @@ export function createStreetView({ scene, makeCar, releaseVehicle, makeHuman, sw
   group.name = 'Street traffic';
   scene.add(group);
   const fleet = [], crowd = [], prototypes = [];
-  const paint = new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 34, specular: 0x303036 });
+  const paint = new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 78, specular: 0x626578 });
+  const glass=new THREE.MeshPhongMaterial({color:0x334c5c,specular:0xbae1ff,shininess:110,transparent:true,opacity:.78,depthWrite:false});
+  const beams=[0xaab3b7,0xffefd2].map(color=>new THREE.MeshBasicMaterial({color}));
   const cloth = new THREE.MeshLambertMaterial({ vertexColors: true });
   const lights = [0x980f1e, 0xff4139].map((color) => new THREE.MeshBasicMaterial({ color }));
   function shade(mesh, w, l, y) {
@@ -54,9 +56,11 @@ export function createStreetView({ scene, makeCar, releaseVehicle, makeHuman, sw
   }
   function buildVehicle(i) {
     const source = makeCar(paints[i], models[i]);
-    const { chassis, wheels, tail, L, W } = source.userData;
+    const { chassis, wheels, tail, headlamp, L, W } = source.userData;
     const model = {
-      body: bake(chassis, (m) => m.material !== tail),
+      body: bake(chassis,m=>m.material!==tail&&m.material!==headlamp&&!m.material.transparent),
+      glass:bake(chassis,m=>m.material.transparent),
+      beams:bake(chassis,m=>m.material===headlamp),
       lamps: bake(chassis, (m) => m.material === tail),
       wheel: bake(wheels[0].spin, () => true),
       positions: wheels.map((w) => w.pivot.position.clone()), r: wheels[0].r, L, W
@@ -69,7 +73,8 @@ export function createStreetView({ scene, makeCar, releaseVehicle, makeHuman, sw
     const model = prototypes[k] ||= buildVehicle(k);
     const car = new THREE.Mesh(model.body, paint);
     const lamps = new THREE.Mesh(model.lamps, lights[0]);
-    car.add(lamps);
+    const front=new THREE.Mesh(model.beams,beams[0]);
+    car.add(lamps,front,new THREE.Mesh(model.glass,glass));
     const wheels = model.positions.map((position) => {
       const wheel = new THREE.Mesh(model.wheel, paint);
       wheel.position.copy(position);
@@ -78,7 +83,7 @@ export function createStreetView({ scene, makeCar, releaseVehicle, makeHuman, sw
     });
     shade(car, model.W * 1.2, model.L * 1.1, 0.096);
     group.add(car);
-    return { model: models[k], paintIndex: paints[k], mesh: car, wheels, lamps, r: model.r };
+    return { model: models[k], paintIndex: paints[k], mesh: car, wheels, lamps, front, r: model.r };
   }
   function person(i) {
     const mesh = makeHuman(shirts[i % shirts.length], skins[i % skins.length]);
@@ -135,14 +140,20 @@ export function createStreetView({ scene, makeCar, releaseVehicle, makeHuman, sw
       pose(slot, actor);
     }
   }
-  return (life, dt, hidden) => {
+  return (life, dt, hidden, night=false) => {
     group.visible = !hidden;
     if (hidden) return;
     renderPool(fleet, life.cars, vehicle, (slot, car) => {
       car.model = slot.model;
       car.paintIndex = slot.paintIndex;
       slot.lamps.material = lights[Number(car.brake)];
-      for (const wheel of slot.wheels) wheel.rotation.x = car.travelled / slot.r;
+      slot.front.material=beams[Number(night)];
+      const heading=car.h-(slot.lastHeading??car.h);
+      const steer=car.steer??Math.atan2(Math.sin(heading),Math.cos(heading))*3;
+      slot.lastHeading=car.h;
+      for(const wheel of slot.wheels){
+        wheel.rotation.set(car.travelled/slot.r,wheel.position.z>0?Math.max(-.5,Math.min(.5,steer)):0,0,'YXZ');
+      }
     });
     renderPool(crowd, life.walkers, person, ({ mesh, blood }, p) => {
       mesh.position.y = streetHeight(p);
@@ -158,6 +169,10 @@ export function createStreetView({ scene, makeCar, releaseVehicle, makeHuman, sw
         blood.material.opacity = Math.min(.89,p.down);
       }
       swing(mesh, Math.min(1, p.v), dt, Math.min(14, p.v * 4.7));
+      if(p.chat&&!tilt){
+        arms[0].rotation.x=-.68+.23*Math.sin(6*p.chat);
+        mesh.userData.elbows[0].rotation.x=-.76;
+      }
       body.position.y += .165 * tilt;
       if (tilt) {
         arms[0].rotation.x = -1.12*tilt;
