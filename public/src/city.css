@@ -181,3 +181,5 @@ summary::-webkit-details-marker { display: none; }
 #ridePicker #rideContinue {color:#0e182a;background:#ffbf85;min-width:min(38%,180px)}
 #ridePicker #rideBack {font-size:14px;min-height:40px}
 @media(max-height:500px){#ridePicker .rideTitle{position:absolute;left:24%;top:8px;width:50%;max-height:20vh}#ridePicker h2{margin:0}}
+
+#menu #lights[aria-pressed="true"] { background: #ffc759; color: #151923; }

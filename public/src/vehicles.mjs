@@ -56,9 +56,16 @@ export function createGarage({ hm, lam, canvasTex, sharedMaterials }) {
     })
   );
   skyReflections.needsUpdate = true;
+  const halo=canvasTex(96,96,c=>{
+    const g=c.createRadialGradient(48,48,0,48,48,47);
+    g.addColorStop(0,'#ffffffff');g.addColorStop(.21,'#ffffff75');
+    g.addColorStop(.55,'#ffffff22');g.addColorStop(1,'#ffffff00');
+    c.fillStyle=g;c.fillRect(0,0,96,96);
+  });
+  const glowMaterial=new THREE.SpriteMaterial({map:halo,color:0xff2613,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending});
   function makeCar(ci, type) {
     let g = new THREE.Group(),
-      col = CARCOL[ci % 8],
+      col = (type===6 || type===10) && ci===5 ? 0xd96529 : CARCOL[ci % 8],
       dark = 0x1b2026;
     g.userData.model = type;
     function box(w, h, d, c, x, y, z) {
@@ -554,6 +561,31 @@ export function createGarage({ hm, lam, canvasTex, sharedMaterials }) {
       for (let j = 0; j < 5; j++) box(0.012, 0.062, 0.028, dark, side * (0.16 + 0.06 * j), 0.38, dz);
     }
     if (type === 6 || type === 10) {
+      // Roof basket, expedition cases, rear access ladder and tow eyes.
+      const mid=(R+F)/2, span=F-R;
+      for(const side of [-1,1]){
+        const x=side*W*.71;
+        box(.046,.17,span,dark,x,H+.066,mid);
+        box(1.35,.05,.06,dark,0,H+.125,mid+side*span*.48);
+        box(.035,.89,.04,dark,-.59+side*.125,H-.42,-L-.105);
+        lamp(.156,.078,.062,x,H+.163,R,headlamp);
+        lamp(.105,.25,.045,side*.78,belt-.21,-L-.069,tail);
+        const glow=new THREE.Sprite(glowMaterial);
+        glow.position.set(side*.78,belt-.21,-L-.124);
+        glow.scale.setScalar(.82);
+        g.add(glow);
+        (g.userData.halos??=[]).push(glow);
+        const hook=hm(new THREE.TorusGeometry(.068,.019,7,14),0xcb3220,x,.27,-L-.13,g);
+        hook.rotation.y=.12;
+      }
+      for(let j=0;j<5;j++){
+        box(.28,.026,.035,dark,-.59,H-.78+j*.18,-L-.11);
+        box(1.34,.044,.052,dark,0,H+.05,R+span*j/5);
+      }
+      box(.48,.32,.79,0x515b36,.32,H+.23,mid);
+      const roll=hm(new THREE.CylinderGeometry(.16,.16,.66,16),0x977953,-.27,H+.23,mid-.22,g);
+      roll.rotation.z=PI/2;
+      for(const x of [-.47,-.09,.32])box(.043,.336,.81,dark,x,H+.23,mid);
       for (let [r, z, c] of [
         [0.36, 0.156, dark],
         [0.23, 0.291, 0x81909c],
@@ -600,6 +632,7 @@ export function createGarage({ hm, lam, canvasTex, sharedMaterials }) {
   }
   function suspension(c, dt, acceleration, lightsOn) {
     const { wheels, chassis, cluster, steering, two } = c.mesh.userData;
+    for(const glow of c.mesh.userData.halos||[])glow.visible=lightsOn||c.braking;
     if (two) {
       chassis.rotation.z = c.lean || 0;
       chassis.rotation.x = -Math.max(-0.065, Math.min(0.04, acceleration * 0.005));

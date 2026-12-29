@@ -470,3 +470,25 @@ test('Midnight, safe house and dawn line up with the trials',()=>{
   assert.deepEqual(trials[10].keys,Object.keys(endings));
   assert.equal(new Set(Object.values(endings)).size,3);
 });
+
+test('Sal trail stays clear of surveyed roads, water and buildings', async () => {
+  const {nearTrail,trail,bend}=await import('../public/src/forest.mjs');
+  for(let s=0;s<=400;s++){
+    assert.ok(nearTrail(trail.x+bend(s),trail.z-s));
+    assert.ok(Math.abs(bend(s)-bend(s+1))<.4);
+  }
+  const clear=p=>{
+    let left=Infinity,right=-Infinity,top=Infinity,bottom=-Infinity;
+    for(let i=0;i<p.length;i+=2){
+      left=Math.min(left,p[i]);right=Math.max(right,p[i]);
+      top=Math.min(top,p[i+1]);bottom=Math.max(bottom,p[i+1]);
+    }
+    return right<trail.x-45||left>trail.x+45||bottom<trail.z-418||top>trail.z+22;
+  };
+  assert.ok(JSON.parse(readFileSync('map-data/base.json')).water.every(clear));
+  for(const file of readdirSync('map-data').filter(f=>/^(roads|buildings)-/.test(f))){
+    const rows=JSON.parse(readFileSync('map-data/'+file));
+    const index=file.startsWith('roads')?2:1;
+    assert.ok(rows.every(r=>clear(r[index])),file);
+  }
+});

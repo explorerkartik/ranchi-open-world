@@ -1,3 +1,5 @@
+import { trail as salTrail, bend, nearTrail, treeContact, growForest } from './forest.mjs';
+import { trailWater, optics } from './optics.mjs';
 import { crewTraffic, streetPacket } from './crew-traffic.mjs';
 import { furnishHome } from './home.mjs';
 import { venues, buildVenue, venueContact } from './venues.mjs';
@@ -1914,6 +1916,8 @@ function collideBoxes(x, z, rad, out, level = 0) {
     }
   const contact=level<.85&&!MAP?.demo&&venueContact(x,z,rad);
   if(contact){[x,z]=contact;hit=true}
+  const trunk=renderer && treeContact(x,z,rad);
+  if(trunk){[x,z]=trunk;hit=true}
   out.hit = hit;
   return collideMedian(x,z,rad,out,level);
 }
@@ -2306,7 +2310,7 @@ function rideStep(dt) {
     car.mesh.userData.door.rotation.y = 0;
     if (ride.enter) {
       yaw = car.h + PI;
-      pitch = 0.24;
+      pitch = nearTrail(car.x,car.z) ? .36 : .24;
       lookIdle = 0;
       toast(compact ? 'Left / right to steer · Hold Gas to drive' : 'WASD · Space brake · F exit');
     }
@@ -4388,6 +4392,7 @@ function showBoards(x, z) {
 function setupPlaces() {
   places = MAP.places.slice().sort((a,b) => Number(['shop','road'].includes(b.kind))-Number(['shop','road'].includes(a.kind)));
   if(!MAP.demo)places.unshift(...venues);
+  if(renderer)places.unshift(salTrail);
   // Ring Road quick-travel points from the data itself
   var ext = { N: null, S: null, E: null, W: null };
   MAP.roads.forEach(function (r) {
@@ -4475,7 +4480,7 @@ function setupPlaces() {
     b.innerHTML =
       b.innerHTML +
       '<small>' +
-      (pl.venue ? (pl.models?'Showroom':'Safe house') : pl.kind === 'fuel'
+      (pl.trail ? 'Off-road · Monsoon drive' : pl.venue ? (pl.models?'Showroom':'Safe house') : pl.kind === 'fuel'
         ? 'Fuel stop'
         : pl.kind === 'ring'
           ? 'Ring Road'
@@ -4491,6 +4496,7 @@ function setupPlaces() {
       '</small>';
     b.addEventListener('click', function () {
       $('places').hidden = true;
+      if(pl.trail)return teleport(pl.x,pl.z,pl);
       if(pl.venue)return visitVenue(pl);
       if (pl.heading!=null) {
         teleport(pl.x,pl.z);
@@ -4551,16 +4557,20 @@ function teleport(x, z, site) {
     P.z = z;
     jumpV = jumpY = 0;
   }
-  arrival = site && mode === 'foot' ? site : null;
+  arrival = site && !site.trail && mode === 'foot' ? site : null;
   if (site) {
     yaw = Math.atan2(site.nx, site.nz);
-    pitch = site.hill ? -0.19 : -0.09;
+    pitch = site.trail ? .36 : site.hill ? -0.19 : -0.09;
     lookIdle = 1;
     P.mesh.rotation.y = yaw + PI;
     if (mode === 'car') {
       car.h = yaw + PI;
       cockpit = false;
     }
+  }
+  if(site?.trail){
+    if(mode==='foot')callCar();
+    if(!lightsOn)lights();
   }
   updateLoc(x, z);
   updateChunks(x, z, 200);
@@ -5105,7 +5115,9 @@ $('climate').onchange=()=>purchase(0,()=>career.weather=$('climate').value);
 $('timeSkip').onclick=()=>purchase(0,()=>career.clock=(career.clock+6)%24);
 function cityWeather(dt){
   career.clock=(career.clock+dt/60)%24;
-  const {weather,daylight}=forecast(shared?{...career,weather:shared.weather}:career);
+  const actor=mode==='car'?car:P;
+  const monsoon=renderer&&!shared&&career.weather==='Auto'&&nearTrail(actor.x,actor.z);
+  const {weather,daylight}=forecast(shared||monsoon?{...career,weather:shared?shared.weather:'Rain'}:career);
   conditions=weather;
   const rain=weather==='Rain', fog=weather==='Fog';
   const level=(.23+.77*daylight)*(rain?.68:fog?.83:1);
@@ -5114,6 +5126,11 @@ function cityWeather(dt){
   roadMat.color.setScalar(.22+.78*level);
   scene.fog.color.setHex(fog?0xb4bdc8:rain?0x9baec2:0xe7dcc8).multiplyScalar(level);
   if(qualityConfig)scene.fog.far=fog?Math.min(135,qualityConfig.far):rain?qualityConfig.far*.72:qualityConfig.far;
+  if(renderer){
+    const mist=quality==='lite'&&nearTrail(actor.x,actor.z);
+    scene.fog.near=mist?10:62;
+    if(mist)scene.fog.far=fog?47:rain?76:105;
+  }
   if(rain&&!precipitation&&renderer){
     const vertices=[];
     for(let i=0;i<750;i++){
@@ -6299,6 +6316,11 @@ function drawMini(px, pz) {
   mg.fillStyle = '#13292d';
   mg.fillRect(0, 0, W, W);
   mg.translate(W / 2, W / 2);
+  if(renderer&&nearTrail(px,pz,MR)){
+    mg.beginPath();
+    for(let i=-22;i<=418;i+=4)mg.lineTo(...toMap(salTrail.x+bend(i)-px,salTrail.z-i-pz,s));
+    mg.strokeStyle='#d09d62';mg.lineWidth=4;mg.stroke();
+  }
   waterPolys.forEach(function (w) {
     if (w.x1 < px - MR || w.x0 > px + MR || w.z1 < pz - MR || w.z0 > pz + MR) return;
     mg.fillStyle = '#2d78b8';
@@ -6798,6 +6820,15 @@ function updateLoc(x, z) {
     return;
   }
   showBoards(x, z);
+  if(renderer&&nearTrail(x,z)){
+    $('loc').classList.remove('junction');
+    $('zone').textContent='Off-road · Ranchi';
+    $('sideLeft').textContent=$('sideRight').textContent='';
+    locEl.textContent=salTrail.name;
+    $('nextChowk').textContent='';
+    $('nearbyPlace').textContent='Places · Return to city';
+    return;
+  }
   let h = mode === 'car' ? car.h : yaw + PI;
   const fx = Math.sin(h), fz = Math.cos(h);
   const height=mode==='car' ? car.level : P.level;
@@ -7103,8 +7134,10 @@ function followCamera(tx, tz, baseY, dt) {
   const onFoot = mode === 'foot',
     cp = Math.cos(pitch);
   viewAnchor.set(tx, baseY + (onFoot ? 1.16 + jumpY * 0.28 : 1.29), tz);
+  const onTrail=!onFoot&&nearTrail(tx,tz);
+  if(onTrail)viewAnchor.y+=camera.aspect<1?.12:.89;
   const speed = onFoot ? 0 : Math.abs(car.v);
-  const goal = camDist + Math.min(speed / 28, 1) * 0.65;
+  const goal = camDist + Math.min(speed / 28, 1) * 0.65 + (onTrail&&camera.aspect<1?.95:0);
   nextCamera.set(
     tx + Math.sin(yaw) * cp * goal,
     baseY + Math.max(0.81, 1.8 + Math.sin(pitch) * goal) + jumpY * 0.18,
@@ -7164,6 +7197,28 @@ function measureFrames(now) {
   $('fpsResult').value = result;
   toast(result);
   benchmarkRun = null;
+}
+let forest,waterPass,film;
+function renderWorld(now,x,z){
+  const nearby=started&&!insideMall&&nearTrail(x,z,95);
+  const active=nearby&&nearTrail(x,z);
+  const lite=quality==='lite';
+  if(nearby&&!forest){
+    forest=growForest(scene);
+    waterPass=trailWater(forest);
+  }
+  if(forest)forest.root.visible=nearby;
+  if(nearby){
+    forest.update(z,lite,conditions==='Rain');
+    waterPass(renderer,scene,camera,ground,lite||!active,conditions==='Rain',now);
+  }
+  if(active&&!lite&&(renderer.capabilities.isWebGL2||renderer.extensions.has('WEBGL_depth_texture'))){
+    if(!film)film=optics();
+    film.draw(renderer,scene,camera,car,lightsOn&&car.present,conditions,now,moon.intensity/.77);
+  }else{
+    if(film){film.dispose();film=null}
+    renderer.render(scene,camera);
+  }
 }
 function frame(now) {
   measureFrames(now);
@@ -7444,7 +7499,7 @@ function frame(now) {
   }
   if (renderer) {
     skyUpdate(camera,started?moon.intensity/.77:1);
-    renderer.render(scene, camera);
+    renderWorld(now,tx,tz);
   }
   requestAnimationFrame(frame);
 }
