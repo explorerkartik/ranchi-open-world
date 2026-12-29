@@ -1,4 +1,4 @@
-import { handling } from './drive.mjs';
+import { handling, profile } from './drive.mjs';
 export const CARCOL = [0x952b22, 0x244257, 0xe0dbce, 0x632127, 0x135246, 0xbc8448, 0x24272c, 0x858e98];
 export function createGarage({ hm, lam, canvasTex, sharedMaterials }) {
   const PI = Math.PI,
@@ -673,7 +673,11 @@ export function createGarage({ hm, lam, canvasTex, sharedMaterials }) {
   function suspension(c, dt, acceleration, lightsOn) {
     const { wheels, chassis, cluster, steering, two } = c.mesh.userData;
     for(const glow of c.mesh.userData.halos||[])glow.visible=lightsOn||c.braking;
+    const tune=profile(c.mesh.userData.model);
+    const bump=c.offRoad?2.15:1;
     if (two) {
+      const travel=.009*bump*Math.sin(1.7*c.x+1.9*c.z);
+      chassis.position.y+=(travel-chassis.position.y)*-Math.expm1(-dt*16);
       chassis.rotation.z = c.lean || 0;
       chassis.rotation.x = -Math.max(-0.065, Math.min(0.04, acceleration * 0.005));
     } else {
@@ -684,13 +688,13 @@ export function createGarage({ hm, lam, canvasTex, sharedMaterials }) {
         let { x, z } = w.pivot.position;
         let X = c.x + x * Math.cos(c.h) + z * Math.sin(c.h),
           Z = c.z - x * Math.sin(c.h) + z * Math.cos(c.h);
-        let road = 0.007 * Math.sin(2 * X + 0.4 * Z) + 0.005 * Math.cos(1.8 * Z - X);
-        let target =
-          road -
-          clamp(acceleration, -18, 9) * Math.sign(z) * 0.0025 +
-          clamp((c.v * c.v * Math.tan(c.steer)) / 2.8, -10, 10) * Math.sign(x) * 0.004;
+        let road = bump*(0.007*Math.sin(2*X+.4*Z)+.005*Math.cos(1.8*Z-X));
+        // +z is the nose. Raise it under power and load the outside springs.
+        const target=road+clamp(acceleration,-14,10)*z*tune.roll*.057
+          -clamp(c.lateralG||0,-1.2,1.2)*x*tune.roll;
+        const damping=1.48*Math.sqrt(tune.spring);
         for (let i = 0; i < 4; i++) {
-          w.velocity += ((145 * (target - w.height) - 18 * w.velocity) * dt) / 4;
+          w.velocity += ((tune.spring * (target - w.height) - damping * w.velocity) * dt) / 4;
           w.height += (w.velocity * dt) / 4;
         }
         w.pivot.position.y = 0.402 + road;
@@ -702,7 +706,7 @@ export function createGarage({ hm, lam, canvasTex, sharedMaterials }) {
       chassis.rotation.set(pitch, 0, roll);
       steering.rotation.z = c.steer * 2.6;
     }
-    let speed = Math.round(Math.abs(c.v) * 3.6),
+    let speed = Math.round(Math.hypot(c.v,c.side||0) * 3.6),
       gear = c.v < -0.1 ? 'R' : speed ? 'D' : 'P';
     let gauge = gear + speed + '-' + Math.ceil(c.fuel) + '-' + Number(lightsOn);
     if (c.lastDial === gauge) return;

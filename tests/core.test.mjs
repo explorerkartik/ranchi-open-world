@@ -492,3 +492,69 @@ test('Sal trail stays clear of surveyed roads, water and buildings', async () =>
     assert.ok(rows.every(r=>clear(r[index])),file);
   }
 });
+
+import {profile,rebound,resetMotion} from '../public/src/drive.mjs';
+function testRide(model=0,v=0){
+  return {v,h:0,level:0,mesh:{userData:{model,two:model>=12}}};
+}
+function corner(hz,handbrake,wet=false,model=0){
+  const c=testRide(model,19);
+  for(let i=0;i<hz;i++)integrate(c,1/hz,0,1,false,true,handbrake,wet);
+  return c;
+}
+test('Power, brake buildup, steering lock and weight transfer vary by class',()=>{
+  const models=[0,2,11,14];
+  assert.equal(new Set(models.map(id=>profile(id).kind)).size,4);
+  const speeds=models.map(id=>{
+    const c=testRide(id);
+    integrate(c,1/60,1,0,false,true);
+    const first=c.v;
+    for(let n=0;n<120;n++)integrate(c,1/60,1,0,false,true);
+    assert.ok(first>0&&c.v/121>first);
+    return c.v;
+  });
+  assert.ok(speeds[2]>speeds[3]&&speeds[3]>speeds[0]&&speeds[0]>speeds[1]);
+  assert.ok(profile(2).roll>profile(0).roll&&profile(0).roll>profile(11).roll);
+  const low=testRide(0,6),fast=testRide(0,29);
+  for(const c of [low,fast])for(let n=0;n<24;n++)integrate(c,1/60,0,1,false,true);
+  assert.ok(low.steer>2*fast.steer);
+  const stopping=models.map(id=>{
+    const c=testRide(id,20);
+    integrate(c,.01,0,0,true,true);
+    assert.ok(c.brakePressure>0&&c.brakePressure<.25);
+    for(let i=0;i<60;i++)integrate(c,1/60,0,0,true,true);
+    return c.v;
+  });
+  assert.ok(stopping[1]>stopping[0]&&stopping[0]>stopping[2]);
+});
+test('Handbrake creates a recoverable slide and rain lowers cornering grip',()=>{
+  const c=corner(60,true),dry=corner(60,false),wet=corner(60,false,true);
+  assert.ok(c.side>4&&Math.abs(dry.side)<.1);
+  assert.ok(Math.abs(wet.h)<Math.abs(dry.h));
+  assert.ok(corner(60,true,false,14).side<c.side);
+  for(let i=0;i<150;i++)integrate(c,1/60,0,0,false,true);
+  assert.ok(Math.abs(c.side)<.01&&c.slide<.001);
+  resetMotion(c);
+  assert.equal(c.yawRate,0);
+  assert.equal(c.lateralG,0);
+});
+test('Drifts stay consistent across 20 to 120 Hz',()=>{
+  const baseline=corner(60,true);
+  for(const hz of [20,30,90,120]){
+    const c=corner(hz,true);
+    assert.ok(Math.abs(c.v-baseline.v)<.1&&Math.abs(c.side-baseline.side)<.1);
+    assert.ok(Math.abs(c.h-baseline.h)<.01);
+  }
+});
+test('Wall response preserves glancing momentum and ignores separating contact',()=>{
+  const c=testRide(0,20);
+  assert.equal(rebound(c,0,-1),20);
+  assert.ok(c.v<0&&Math.abs(c.v)<5);
+  assert.equal(rebound(c,0,-1),0);
+  c.v=20;c.side=-3;
+  rebound(c,1,0);
+  assert.ok(c.side>0&&c.v>16&&c.v<20);
+  const light=testRide(0,12),heavy=testRide(2,12);
+  for(const car of [light,heavy])rebound(car,0,-1,{v:0,h:0,model:2});
+  assert.ok(light.v<heavy.v&&heavy.v<12);
+});

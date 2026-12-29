@@ -378,7 +378,10 @@ export function createStreetLife({ getRoads, squares, clear, random = Math.rando
 
 // Test both ends of the player's chassis against each traffic car in local
 // coordinates. Let a player already in contact reverse away from the obstacle.
-export function hitsTraffic(player, x, z, cars) {
+export function hitsTraffic(player,x,z,cars){
+  return !!trafficContact(player,x,z,cars);
+}
+export function trafficContact(player, x, z, cars) {
   const { W, L } = player.mesh.userData;
   const reach = (L || 1) - (W || 0.4), width = W || 0.4;
   const fx = Math.sin(player.h), fz = Math.cos(player.h);
@@ -392,8 +395,8 @@ export function hitsTraffic(player, x, z, cars) {
     }
     for (const k of [-reach, 0, reach]) {
       const d = separation(x + fx * k, z + fz * k);
-      if (d < width && d < separation(player.x + fx * k, player.z + fz * k)) return true;
+      if (d < width && d < separation(player.x + fx * k, player.z + fz * k)) return c;
     }
   }
-  return false;
+  return null;
 }

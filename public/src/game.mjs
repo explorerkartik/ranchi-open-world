@@ -14,7 +14,7 @@ import { chowkRoads, chowkSeeds, addChowks } from './chowks.mjs';
 import { directions, edgeRoads } from './chowk-directions.mjs';
 import { kantatoliFlyover, streetWidths } from './corridors.mjs';
 import { contourFixes, businessIDs, fuelStops, roadNames, buildingUses, buildingContours } from './city-data.mjs';
-import { integrate } from './drive.mjs';
+import { integrate, rebound, resetMotion } from './drive.mjs';
 import { CARCOL, createGarage } from './vehicles.mjs';
 import { atmosphere, qualitySettings } from './atmosphere.mjs';
 import { project, placePickups, roadRouter, traceRoute, drawGuidance, cameraFraction } from './navigation.mjs';
@@ -22,7 +22,7 @@ import { setupGarage, setupControls } from './interface.mjs';
 import { createRig, copyRig } from './characters.mjs';
 import { connectPlayers } from './multiplayer.mjs';
 import { createVehicleAudio } from './vehicle-audio.mjs';
-import { createStreetLife, hitsTraffic } from './street-life.mjs';
+import { createStreetLife, trafficContact } from './street-life.mjs';
 import { createStreetView, drawStreetLife } from './street-view.mjs';
 import { isMajorRoad, medianAtLevel, medianRuns, medianContact, nearFootprint, clearCantilever, findRoadsidePosition, signalLayout, signalPositions } from './roadside.mjs';
 
@@ -2312,7 +2312,7 @@ function rideStep(dt) {
       yaw = car.h + PI;
       pitch = nearTrail(car.x,car.z) ? .36 : .24;
       lookIdle = 0;
-      toast(compact ? 'Left / right to steer · Hold Gas to drive' : 'WASD · Space brake · F exit');
+      toast(compact ? 'Left / right to steer · Hold Gas to drive' : 'WASD · Space brake · Shift drift · F exit');
     }
     mode = ride.enter ? 'car' : 'foot';
     camDist = ride.enter ? 7.8 : 3.7;
@@ -2713,7 +2713,7 @@ function toastOnceEmpty(c) {
   toast('P · Select a fuel stop, then G');
 }
 function refuel() {
-  if (mode !== 'car' || Math.abs(car.v) > 0.5 || !car.stop) return;
+  if (mode !== 'car' || Math.hypot(car.v,car.side||0) > 0.5 || !car.stop) return;
   car.empty = false;
   resetEngine();
   car.fuel = 100;
@@ -4249,7 +4249,7 @@ function traffic(x, z, now) {
     dx = x - q.x,
     dz = z - q.z;
   let arm = q.arms.reduce((a, b) => (dx * b.dx + dz * b.dz > dx * a.dx + dz * a.dz ? b : a));
-  let speed = mode === 'car' ? Math.round(Math.abs(car.v) * 3.6) : 0;
+  let speed = mode === 'car' ? Math.round(Math.hypot(car.v,car.side||0) * 3.6) : 0;
   if (dist <= 35 && speed > LIMIT && !q.caught) {
     reportCrime();
     toast('Speed camera · Police alerted');
@@ -4529,7 +4529,7 @@ function teleport(x, z, site) {
   leaveMall();
   if (ride) return;
   life.reset();
-  car.pedal = car.lean = 0;
+  resetMotion(car);
   var wet = inWater(x, z);
   // Fast travel resets height to zero. A deck crossing a traffic island
   // (Rajendra Chowk) is not a usable street at that height.
@@ -5097,9 +5097,10 @@ function publishWorld(){
 }
 function teamObjective(dt,p,x,z){
   // Evaluate once per frame, even when multiple players are in the target.
-  if(crewIds.length<2)return objective(career,dt,Math.hypot(x-p.x,z-p.z),mode==='car',car.v);
+  const speed=Math.hypot(car.v,car.side||0);
+  if(crewIds.length<2)return objective(career,dt,Math.hypot(x-p.x,z-p.z),mode==='car',speed);
   const type=chapters[career.stage][4];
-  const candidates=[{tx:x,tz:z,m:mode==='car',v:car.v}];
+  const candidates=[{tx:x,tz:z,m:mode==='car',v:speed}];
   for(const id of crewIds){
     const o=others.get(id);
     if(o)candidates.push(o);
@@ -5547,7 +5548,7 @@ function begin(snapshot=null) {
   clearInputs();
   document.body.classList.remove('garage-open');
   previousDriving = null;
-  car.pedal = car.lean = car.v = car.steer = 0;
+  resetMotion(car); car.v=0;
   P.mesh.rotation.z = 0;
   P.mesh.rotation.y = 0;
   car.braking = false;
@@ -5700,7 +5701,7 @@ function callCar() {
   if (car.damage>=100) resetEngine();
   car.level = 0;
   car.v = 0;
-  car.pedal = car.lean = car.steer = 0;
+  resetMotion(car);
   if (!car.present) {
     scene.add(car.mesh);
     car.present = true;
@@ -5755,12 +5756,11 @@ function clearPush(t,x,z) {
   }
   return true;
 }
-function shoveTraffic(t,dt) {
-  const sign=Math.sign(car.v)||1, dx=sign*Math.sin(car.h), dz=sign*Math.cos(car.h);
-  const lateral=(t.x-car.x)*dz-(t.z-car.z)*dx;
+function shoveTraffic(t,dt,speed) {
+  const length=Math.hypot(t.x-car.x,t.z-car.z)||1;
+  const dx=(t.x-car.x)/length,dz=(t.z-car.z)/length;
+  const lateral=(t.x-car.x)*Math.cos(car.h)-(t.z-car.z)*Math.sin(car.h);
   const side=t.slideSide || (lateral<0?-1:1);
-  const speed=Math.abs(car.v);
-  impact(Math.max(0,speed-t.v*Math.cos(t.h-car.h)*sign));
   if(t.remote)return;
   t.pushTime=.85;
   t.v=0;
@@ -5829,8 +5829,8 @@ function actEnterExit() {
   const target=nearbyTraffic();
   if (!target && mode === 'foot' && !nearCar()) return callCar();
   let enter = mode === 'foot';
-  if (!enter && Math.abs(car.v) > 1.6) return toast('Brake to stop before getting out');
-  car.v = car.pedal = car.lean = car.steer = 0;
+  if (!enter && Math.hypot(car.v,car.side||0) > 1.6) return toast('Brake to stop before getting out');
+  resetMotion(car); car.v=0;
   P.mesh.rotation.z = 0;
   jumpV = 0;
   if (!enter && car.level > 0.85) return toast('Exit at the end of the bridge');
@@ -5905,8 +5905,46 @@ function radio() {
 }
 $('radio').onclick = radio;
 $('lights').onclick = lights;
+// Sample long frames along the path to keep narrow medians solid at speed.
+function moveVehicle(c,dt){
+  const radius=c.mesh.userData.two ? .42 : 1.02;
+  const steps=Math.max(1,Math.ceil(Math.hypot(c.v,c.side)*dt/(radius*.9)));
+  const t=dt/steps,s=Math.sin(c.h),k=Math.cos(c.h);
+  for(let i=0;i<steps;i++){
+    let nx=c.x+(s*c.v+k*c.side)*t,nz=c.z+(k*c.v-s*c.side)*t;
+    if((!flat&&slope(nx,nz)>.08&&!paved(nx,nz)) ||
+        (c.level>.85&&deck(nx,nz,c.level)===0)){
+      c.v=c.side=0;
+      break;
+    }
+    if(c.level>1){
+      tmp.hit=false;
+      collideMedian(nx,nz,radius,tmp,c.level);
+    }else collideBoxes(nx,nz,radius,tmp,c.level);
+    if(tmp.hit){
+      impact(rebound(c,tmp.x-nx,tmp.z-nz));
+      nx=tmp.x;nz=tmp.z;
+    }
+    const water=inWater(nx,nz);
+    if(water||hitsCheckpoint(nx,nz,c.level,radius)){
+      const hit=rebound(c,c.x-nx,c.z-nz);
+      if(!water)impact(hit);
+      break;
+    }
+    const struck=trafficContact(c,nx,nz,life.cars);
+    if(struck){
+      const closing=rebound(c,c.x-struck.x,c.z-struck.z,struck);
+      impact(closing);
+      shoveTraffic(struck,dt,closing);
+      break;
+    }
+    c.x=nx;c.z=nz;
+    c.level=deck(nx,nz,c.level||0);
+  }
+}
 function updateCar(dt, thr, st, brake) {
-  car.mesh.userData.tail.color.setHex(brake || thr * car.v < 0 ? 0xff5143 : lightsOn ? 0xda1622 : 0x951018);
+  const handbrake=!!(keys.ShiftLeft||keys.ShiftRight||heldDrive.has('drift'));
+  car.mesh.userData.tail.color.setHex(brake || handbrake || thr * car.v < 0 ? 0xff5143 : lightsOn ? 0xda1622 : 0x951018);
   car.mesh.userData.reverse.color.setHex(car.v < -0.1 ? 0xffffff : 0x604e4b);
   var c = car,
     prev = car.v;
@@ -5918,54 +5956,14 @@ function updateCar(dt, thr, st, brake) {
     thr = 0;
     if (Math.abs(c.v) < 0.2) toastOnceEmpty(c);
   }
-  integrate(c, dt, thr, st, brake, paved(c.x, c.z));
-  var nx = c.x + Math.sin(c.h) * c.v * dt,
-    nz = c.z + Math.cos(c.h) * c.v * dt;
-  if (!flat && slope(nx, nz) > 0.08 && !paved(nx, nz)) {
-    nx = c.x;
-    nz = c.z;
-    c.v = 0;
-  }
-  if (car.level > 1) {
-    tmp.hit = false;
-    collideMedian(nx,nz,c.mesh.userData.two ? 0.42 : 1.02,tmp,car.level);
-  } else collideBoxes(nx, nz, c.mesh.userData.two ? 0.42 : 1.02, tmp, car.level);
-  if (car.level > 0.85 && deck(nx, nz, car.level) === 0) {
-    nx = c.x;
-    nz = c.z;
-    c.v = 0;
-  }
-  if (tmp.hit) {
-    nx = tmp.x;
-    nz = tmp.z;
-    c.v *= -0.25;
-    impact(Math.abs(prev));
-  }
-  if (inWater(nx, nz)) {
-    nx = c.x;
-    nz = c.z;
-    c.v *= -0.3;
-  }
-  if(hitsCheckpoint(nx,nz,c.level,c.mesh.userData.two ? .42 : 1)){
-    impact(Math.abs(prev));
-    nx=c.x;nz=c.z;c.v=-prev*.25;
-  }
-  const struck=life.cars.find(t=>hitsTraffic(c,nx,nz,[t]));
-  if(struck) {
-    shoveTraffic(struck,dt);
-    c.v=Math.sign(c.v)*Math.min(2.2,Math.abs(c.v)*.68);
-    nx=c.x+Math.sin(c.h)*c.v*dt;
-    nz=c.z+Math.cos(c.h)*c.v*dt;
-    if(hitsTraffic(c,nx,nz,life.cars)){nx=c.x;nz=c.z;}
-  }
-  c.x = nx;
-  c.z = nz;
-  c.level = deck(c.x, c.z, c.level || 0);
+  integrate(c,dt,thr,st,brake,paved(c.x,c.z),handbrake,conditions==='Rain');
+  moveVehicle(c,dt);
+  c.braking=!!brake||handbrake||thr*prev<0;
   c.mesh.position.set(c.x, c.level, c.z);
   c.mesh.rotation.y = c.h;
   roll(c.mesh, c.v * dt, c.steer);
   suspension(c, dt, (c.v - prev) / Math.max(dt, 0.001), lightsOn);
-  c.braking = !!brake || thr * prev < 0;
+
   $('gear').textContent = c.v < -0.1 ? 'R' : c.v > 0.1 ? 'D' : 'P';
   let offset = c.mesh.userData.two ? 0 : 0.37;
   P.mesh.position.set(c.x + offset * Math.cos(c.h), c.level - 0.29, c.z - offset * Math.sin(c.h));
@@ -6159,7 +6157,7 @@ function updateLife(dt, x, z) {
     for(const t of life.cars) if(t.pushTime>0 && t.pushSpeed>.1) movePushed(t,dt);
     life.update(dt, { x, z }, visitors, compact || quality === 'lite', conditions==='Clear'?1:conditions==='Rain'?.78:.62);
     if(mode==='car' && life.walkers.some(p=>p.down===4 && p.playerHit)){
-      car.v=0;
+      resetMotion(car); car.v=0;
       playHorn();
       reportCrime(2);
       toast('Pedestrian hit · Police alerted');
@@ -6989,6 +6987,7 @@ function selectActor(index) {
 }
 function selectVehicle(type, colour) {
   if (type === car.mesh.userData.model && colour === myColor) return;
+  resetMotion(car);
   const old = car.mesh;
   scene.remove(old);
   car.mesh = makeCar(colour, type);
@@ -7286,7 +7285,7 @@ function frame(now) {
     document.body.classList.toggle('driving', driving);
     if (driving !== previousDriving) {
       $('hint').textContent = driving
-        ? 'WASD   Drive   ·   Space   Brake   ·   H   Horn   ·   B   Cockpit   ·   F   Exit'
+        ? 'WASD   Drive   ·   Space   Brake   ·   Shift   Drift   ·   H   Horn   ·   B   Cockpit   ·   F   Exit'
         : 'WASD   Move   ·   Shift   Run   ·   C   Call ride   ·   ?   Controls';
       if (!driving) releaseDrive();
       previousDriving = driving;
@@ -7366,7 +7365,7 @@ function frame(now) {
       tz = car.z;
 
       if (lookIdle > 1.3 && Math.abs(car.v) > 3) yaw = lerpAngle(yaw, car.h + PI, Math.min(1, dt * 2.4));
-      $('spd').textContent = Math.round(Math.abs(car.v) * 3.6);
+      $('spd').textContent = Math.round(Math.hypot(car.v,car.side||0) * 3.6);
     }
     advanceStory(dt,tx,tz);
     if (!finished && career.stage >= TOTAL) {

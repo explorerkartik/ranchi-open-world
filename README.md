@@ -46,6 +46,7 @@ This writes `Ranchi-Open-World.html` in the project root. Open it directly in a 
 | Run | Hold Shift | Tap Run |
 | Look, zoom | Drag or Q / E, scroll wheel | Drag on the right, pinch with two fingers on the right |
 | Jump or brake | Space | Jump or hold Brake |
+| Handbrake drift | Hold Shift while steering | Hold Drift while steering |
 | Summon a vehicle, enter or leave it | C, then F, stop before exiting | Car bulao, Baith, Utar |
 | Switch character | V on foot | Character |
 | Face view or cockpit | B | Face or Cockpit |

@@ -849,6 +849,10 @@ input:focus-visible {
   .driving #portrait { grid-area: 1/1; }
   .driving #act { grid-area: 1/2; }
   .driving #acts [data-drive="reverse"] { grid-area: 2/1; }
+  .driving #acts [data-drive="drift"] {
+    position: absolute; right: calc(100% + 7px); bottom: calc(var(--pad) + 7px);
+    width: var(--pad); height: 44px; color: #ffd799; border-color: #e6a85d; background: #352412ef;
+  }
   .driving #acts [data-drive="gas"] {
     grid-area: 2/2/4/3;
     background: #145849ed;
