@@ -63,7 +63,7 @@ var cv = $('c');
 var renderer = null,
   flat = null;
 try {
-  renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: !lowMemory });
+  renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: !lowMemory, stencil: true });
   renderer.setPixelRatio(
     Math.min(window.devicePixelRatio || 1, lowMemory ? .82 : matchMedia('(pointer:coarse)').matches ? 1.25 : 1.65)
   );
@@ -224,14 +224,241 @@ var roadMat = new THREE.MeshBasicMaterial({
   polygonOffsetFactor: -2,
   polygonOffsetUnits: -2
 });
-var waterMat = new THREE.MeshLambertMaterial({
-  color: 0x1d5a8c,
-  emissive: 0x0a2a46,
-  side: THREE.DoubleSide,
-  polygonOffset: true,
-  polygonOffsetFactor: -1,
-  polygonOffsetUnits: -1
+// City lakes share a wave field and one planar reflection, separate from trail puddles.
+const lakeGroup = new THREE.Group(), lakeSurfaces = [];
+const lakeY = -.16, bankY = -.02;
+const lakeU = {
+  seconds:{value:0}, rainfall:{value:0}, daylight:{value:1}, level:{value:1},
+  haze:{value:scene.fog.color}, rangeFog:{value:new THREE.Vector2()},
+  normalField:{value:null}, reflected:{value:null}, mirrorVP:{value:new THREE.Matrix4()}
+};
+const lakeMirror = new THREE.PerspectiveCamera(), lakeDir = new THREE.Vector3();
+const lakeView = new THREE.Frustum(), lakePV = new THREE.Matrix4();
+let lakeTarget;
+function waveField(){
+  // Periodic value noise. Store the two derivatives in RG, height in B.
+  const n=128, h=new Float32Array(n*n), bytes=new Uint8Array(n*n*4);
+  const random=mulberry(2149), smooth=x=>x*x*(3-2*x);
+  for(const k of [4,8,16,32]){
+    const grid=Float32Array.from({length:k*k},()=>random()-.5);
+    const at=(x,y)=>grid[(x%k)+k*(y%k)];
+    for(let y=0;y<n;y++)for(let x=0;x<n;x++){
+      const u=x*k/n,v=y*k/n,i=Math.floor(u),j=Math.floor(v);
+      const a=smooth(u-i),b=smooth(v-j);
+      h[x+n*y]+=4/k*((1-b)*((1-a)*at(i,j)+a*at(i+1,j))+b*((1-a)*at(i,j+1)+a*at(i+1,j+1)));
+    }
+  }
+  const height=(x,y)=>h[(x&127)+n*(y&127)];
+  for(let y=0;y<n;y++)for(let x=0;x<n;x++){
+    const i=(x+n*y)*4;
+    bytes[i]=clamp(128+620*(height(x-1,y)-height(x+1,y)),0,255);
+    bytes[i+1]=clamp(128+620*(height(x,y-1)-height(x,y+1)),0,255);
+    bytes[i+2]=128+124*height(x,y);
+    bytes[i+3]=255;
+  }
+  const t=new THREE.DataTexture(bytes,n,n,THREE.RGBAFormat);
+  t.wrapS=t.wrapT=THREE.RepeatWrapping;
+  t.magFilter=THREE.LinearFilter;
+  t.minFilter=THREE.LinearMipmapLinearFilter;
+  t.generateMipmaps=t.needsUpdate=true;
+  return t;
+}
+function shoreField(p,geo){
+  // Nested strokes measure distance to the actual outline, including concave bays.
+  geo.computeBoundingBox();
+  const {min,max}=geo.boundingBox,w=max.x-min.x,h=max.y-min.y;
+  const scale=Math.min(6,508/Math.max(w,h));
+  const offset=new THREE.Vector2(min.x-2/scale,-max.y-2/scale);
+  const size=Math.max(1,Math.min(20,.23*Math.min(w,h)));
+  const canvas=document.createElement('canvas');
+  canvas.width=Math.ceil(w*scale)+4;
+  canvas.height=Math.ceil(h*scale)+4;
+  const c=canvas.getContext('2d',{willReadFrequently:true});
+  c.fillStyle='white';
+  c.fillRect(0,0,canvas.width,canvas.height);
+  c.lineJoin='round';
+  c.beginPath();
+  for(let i=0;i<p.length;i+=2)c.lineTo((p[i]-offset.x)*scale,(p[i+1]-offset.y)*scale);
+  c.closePath();
+  for(let i=32;i>0;i--){
+    const v=Math.round(255*(i-1)/32);
+    c.strokeStyle='rgb('+v+','+v+','+v+')';
+    c.lineWidth=2*i/32*size*scale;
+    c.stroke();
+  }
+  const t=new THREE.CanvasTexture(canvas);
+  t.flipY=t.generateMipmaps=false;
+  t.minFilter=THREE.LinearFilter;
+  return {shore:{value:t},shoreSize:{value:size},originXZ:{value:offset},
+    uvScale:{value:new THREE.Vector2(scale/canvas.width,scale/canvas.height)}};
+}
+function lakeMaterial(fields,full){
+  return new THREE.ShaderMaterial({
+    uniforms:{...lakeU,...fields},defines:full?{PLANAR:1}:{},
+    transparent:true,depthWrite:false,side:THREE.DoubleSide,
+    vertexShader:`
+      varying vec3 world;
+      void main(){
+        vec4 w=modelMatrix*vec4(position,1.);
+        world=w.xyz;
+        gl_Position=projectionMatrix*viewMatrix*w;
+      }`,
+    fragmentShader:`
+      varying vec3 world;
+      uniform sampler2D normalField,shore;
+      uniform vec2 originXZ,uvScale,rangeFog;
+      uniform float shoreSize,seconds,rainfall,daylight,level;
+      uniform vec3 haze;
+      #ifdef PLANAR
+        uniform sampler2D reflected;
+        uniform mat4 mirrorVP;
+      #endif
+      vec2 drops(vec2 p,float t){
+        vec2 id=floor(p),d=fract(p)-.5;
+        vec3 seed=fract(id.xyx*vec3(.1031,.11369,.13787));
+        seed+=dot(seed,seed.yzx+19.19);
+        seed=fract((seed.xxy+seed.yzz)*seed.zyx);
+        d+=(seed.xy-.5)*.32;
+        float age=fract(t*1.51+seed.z),r=length(d),x=r-age*.32;
+        return d/max(.01,r)*sin(x*115.)*exp(-abs(x)*43.)*(1.-age);
+      }
+      void main(){
+        vec2 p=world.xz;
+        float t=seconds,dist=distance(cameraPosition,world);
+        vec3 V=normalize(cameraPosition-world);
+        vec3 a=texture2D(normalField,p/12.+vec2(.018,-.013)*t).rgb;
+        vec2 slope=(a.rg-.5)*.21;
+        slope+=(texture2D(normalField,p.yx/5.+vec2(-.024,.019)*t).gr-.5)*.12;
+        #ifdef PLANAR
+          slope+=(texture2D(normalField,p/1.9+vec2(.035,.027)*t).rg-.5)*.065;
+        #endif
+        float rim=0.;
+        if(rainfall>.0 && dist<45.){
+          vec2 ring=drops(p*1.6,t);
+          #ifdef PLANAR
+            ring+=drops(p.yx*2.1+.37,t*.89);
+          #endif
+          ring*=1.-smoothstep(14.,45.,dist);
+          rim=.21*length(ring);
+          slope+=.29*ring;
+        }
+        vec3 N=normalize(vec3(slope.x,1.,slope.y));
+        vec3 R=reflect(-V,N);
+        float F=.035+.94*pow(1.-clamp(dot(N,V),0.,1.),5.);
+        float depth=texture2D(shore,(p-originXZ)*uvScale).r;
+        float edge=depth*shoreSize;
+        vec3 base=mix(vec3(.32,.34,.176),vec3(.018,.143,.158),smoothstep(.0,.96,depth));
+        base*=level*(.86+.27*a.b);
+        vec3 sky=mix(haze,vec3(.29,.58,.81)*level,smoothstep(.0,.65,R.y));
+        #ifdef PLANAR
+          vec4 clip=mirrorVP*vec4(world,1.);
+          vec2 uv=.5+.5*clip.xy/max(.001,clip.w)+slope*vec2(.103,.17);
+          vec2 border=min(uv,1.-uv);
+          vec3 image=texture2D(reflected,clamp(uv,0.,1.)).rgb;
+          float weight=smoothstep(.0,.012,min(border.x,border.y));
+          sky=mix(sky,image,weight);
+          // Keep warm lamp streaks visible against the dark night sky.
+          sky+=weight*(1.-daylight)*max(image-vec3(.42,.37,.31),vec3(0.))*vec3(1.4,1.,.58);
+        #endif
+        vec3 col=mix(base,sky,F)+vec3(rim*level);
+        float glint=clamp(dot(R,normalize(vec3(-25.,31.,18.))),0.,1.);
+        vec3 disk=mix(vec3(.62,.78,1.),vec3(1.,.88,.62),daylight);
+        col+=disk*(.12*pow(glint,55.)+1.18*pow(glint,950.))*(1.-.85*rainfall);
+        float wash=.5+.5*cos(edge*6.-t*1.45+5.*a.b);
+        col+=vec3(.43,.49,.45)*level*(1.-smoothstep(.0,1.7,edge))*wash*wash;
+        float fog=smoothstep(rangeFog.x,rangeFog.y,dist);
+        float alpha=mix(.55,.94,smoothstep(.0,.9,depth));
+        gl_FragColor=vec4(mix(col,haze,fog),mix(alpha,1.,max(F,fog)));
+      }`
+  });
+}
+const lakeMask = new THREE.MeshBasicMaterial({
+  side:THREE.DoubleSide,colorWrite:false,depthWrite:false,depthTest:false,
+  stencilWrite:true,stencilRef:1,stencilFunc:THREE.AlwaysStencilFunc,stencilZPass:THREE.ReplaceStencilOp
 });
+const lakeSoil = new THREE.MeshLambertMaterial({color:0x625c40,side:THREE.DoubleSide});
+function addLake(p){
+  const shape=new THREE.Shape(), walls=[];
+  for(let i=0;i<p.length;i+=2){
+    const j=(i+2)%p.length,x=p[i],z=p[i+1],u=p[j],v=p[j+1];
+    shape[i?'lineTo':'moveTo'](x,-z);
+    walls.push(x,bankY,z,u,bankY,v,x,-.8,z, x,-.8,z,u,bankY,v,u,-.8,v);
+  }
+  const geo=new THREE.ShapeGeometry(shape);
+  if(!geo.index.count)return;
+  const bank=new THREE.BufferGeometry();
+  bank.setAttribute('position',new THREE.Float32BufferAttribute(walls,3));
+  bank.computeVertexNormals();
+  const basin=new THREE.Object3D();
+  lakeGroup.add(basin);
+  basin.add(new THREE.Mesh(bank,lakeSoil));
+  function sheet(mat,y,order){
+    const mesh=new THREE.Mesh(geo,mat);
+    mesh.rotation.x=-PI/2;
+    mesh.position.y=y;
+    mesh.renderOrder=order;
+    basin.add(mesh);
+    return mesh;
+  }
+  sheet(lakeMask,bankY,-10);
+  sheet(lakeSoil,-.8,0);
+  const surface=sheet(lakeSoil,lakeY,-1);
+  surface.updateMatrixWorld();
+  const bounds=new THREE.Box3().setFromObject(basin);
+  lakeSurfaces.push({basin,bounds,surface,p});
+}
+function drawLakes(now){
+  if(!lakeSurfaces.length)return;
+  camera.updateMatrixWorld();
+  lakePV.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
+  lakeView.setFromProjectionMatrix(lakePV);
+  const high=quality==='high';
+  let visible=false;
+  for(const lake of lakeSurfaces){
+    const {basin,bounds,surface,p}=lake;
+    basin.visible=lakeView.intersectsBox(bounds);
+    if(!basin.visible)continue;
+    if(!lake.simple){
+      const fields=shoreField(p,surface.geometry);
+      lake.simple=lakeMaterial(fields,false);
+      lake.full=lakeMaterial(fields,true);
+    }
+    surface.material=high?lake.full:lake.simple;
+    if(bounds.distanceToPoint(camera.position)<scene.fog.far)visible=true;
+  }
+  if(!high&&lakeTarget){
+    lakeTarget.dispose();
+    lakeTarget=lakeU.reflected.value=null;
+  }
+  lakeU.haze.value=scene.fog.color;
+  lakeU.seconds.value=now*.001;
+  lakeU.rainfall.value=Number(conditions==='Rain');
+  lakeU.level.value=started?moon.intensity/.77:1;
+  lakeU.rangeFog.value.set(scene.fog.near,scene.fog.far);
+  if(!high||!visible)return;
+  if(!lakeTarget)lakeTarget=new THREE.WebGLRenderTarget(512,320,{minFilter:THREE.LinearFilter});
+  lakeU.reflected.value=lakeTarget.texture;
+  lakeMirror.copy(camera);
+  lakeMirror.position.y=2*lakeY-camera.position.y;
+  camera.getWorldDirection(lakeDir);
+  lakeDir.y*=-1;
+  lakeMirror.up.set(0,1,0).applyQuaternion(camera.quaternion);
+  lakeMirror.up.y*=-1;
+  lakeMirror.lookAt(lakeDir.add(lakeMirror.position));
+  lakeMirror.updateMatrixWorld();
+  lakeU.mirrorVP.value.multiplyMatrices(lakeMirror.projectionMatrix,lakeMirror.matrixWorldInverse);
+  const target=renderer.getRenderTarget(),shadows=renderer.shadowMap.autoUpdate,shown=ground.visible;
+  try{
+    lakeGroup.visible=ground.visible=renderer.shadowMap.autoUpdate=false;
+    renderer.setRenderTarget(lakeTarget);
+    renderer.render(scene,lakeMirror);
+  }finally{
+    renderer.setRenderTarget(target);
+    renderer.shadowMap.autoUpdate=shadows;
+    ground.visible=shown;
+    lakeGroup.visible=true;
+  }
+}
 var ground = new THREE.Mesh(
   new THREE.PlaneGeometry(6000, 6000, 96, 96),
   new THREE.MeshLambertMaterial({ color: 0x2a3a2d })
@@ -635,20 +862,15 @@ const airportArea = survey([
   2228, 1760, 2160
 ]);
 function applyPlan(m) {
-  if (m.demo) return;
-  m.water = m.water.filter((p) => p.length >= 6);
-  if (!flat)
-    for (let p of m.water) {
-      let shape = new THREE.Shape();
-      for (let i = 0; i < p.length; i += 2) shape[i ? 'lineTo' : 'moveTo'](p[i], -p[i + 1]);
-      let lake = new THREE.Mesh(
-        new THREE.ShapeGeometry(shape),
-        new THREE.MeshPhongMaterial({ color: 0x277891, side: THREE.DoubleSide })
-      );
-      lake.rotation.x = -PI / 2;
-      lake.position.y = 0.001;
-      scene.add(lake);
-    }
+  if (!m.demo) m.water = m.water.filter((p) => p.length >= 6);
+  if (flat || !m.water.length) return;
+  scene.add(lakeGroup);
+  lakeU.normalField.value = waveField();
+  Object.assign(ground.material, {
+    stencilWrite:true, stencilRef:1, stencilFunc:THREE.NotEqualStencilFunc
+  });
+  ground.renderOrder = -5;
+  for (const p of m.water) addLake(p);
 }
 
 function prepare(m) {
@@ -5218,6 +5440,7 @@ function cityWeather(dt){
   const level=(.23+.77*daylight)*(rain?.68:fog?.83:1);
   moon.intensity=.77*level;
   lampLevel(level);
+  lakeU.daylight.value = daylight;
   ambientCity.intensity=.82*level;
   roadMat.color.setScalar(.22+.78*level);
   scene.fog.color.setHex(fog?0xb4bdc8:rain?0x9baec2:0xe7dcc8).multiplyScalar(level);
@@ -7336,6 +7559,7 @@ function renderWorld(now,x,z){
     waterPass=trailWater(forest);
   }
   if(forest)forest.root.visible=nearby;
+  drawLakes(now);
   if(nearby){
     forest.update(z,lite,conditions==='Rain');
     waterPass(renderer,scene,camera,ground,lite||!active,conditions==='Rain',now);
