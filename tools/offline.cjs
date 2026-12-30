@@ -23,6 +23,7 @@ for (const file of fs.readdirSync(path.join(pub, 'blocks')).filter((n) => n.star
 }
 for (let i = 0; i < 4; i++)
   assets['characters/hd' + i + '.glb'] = read('characters/hd' + i + '.glb').toString('base64');
+assets['models/cars.glb'] = read('models/cars.glb').toString('base64');
 assets['ranchi_map.json'] = Buffer.from(JSON.stringify(map)).toString('base64');
 // The local ES modules are acyclic. Inline each import as a data URI so file://
 // works without a development server or exceptional browser permissions.

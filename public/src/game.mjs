@@ -2459,7 +2459,7 @@ function swing(g, amt, dt, sp) {
   u.torso.rotation.x = amt * (run > 1 ? 0.16 : 0.04);
   u.body.position.y = 0.063 + .006*Math.sin(u.breath*2.1)*(1-amt) + 0.034 * amt * (Math.abs(Math.cos(ph)) - 1);
 }
-const { makeCar, roll, suspension, releaseVehicle } = createGarage({ hm, lam, canvasTex, sharedMaterials });
+const { makeCar, roll, suspension, releaseVehicle, pack } = createGarage({ hm, lam, canvasTex, sharedMaterials });
 function makeLabel(text, color) {
   var c = document.createElement('canvas');
   c.width = 512;
@@ -6421,6 +6421,7 @@ function updateOthers(dt) {
       roll(o.car, o.v * dt, o.steer);
       data.tail.color.setHex(o.brake ? 0xff5143 : o.lights ? 0xda1622 : 0x951018);
       data.headlamp.color.setHex(o.lights ? 0xfffffc : 0x83949c);
+      pack.dress(o.car,distance<65);
     }
   });
 }
@@ -6484,7 +6485,7 @@ function freePavement(p){
   return true;
 }
 const life = createStreetLife({ crossingSite, getRoads: localRoads, squares: trafficRings, clear: freePavement, random: mulberry(27) });
-const renderLife = flat ? null : createStreetView({ scene, makeCar, releaseVehicle, makeHuman, swing, shadow });
+const renderLife = flat ? null : createStreetView({ scene, makeCar, releaseVehicle, makeHuman, swing, shadow, pack });
 function updateLife(dt, x, z) {
   if(career.stage>=4 && career.stage<TOTAL){
     if(life.cars.length||life.walkers.length)life.reset();
@@ -6509,7 +6510,7 @@ function updateLife(dt, x, z) {
       toast('Pedestrian hit · Police alerted');
     }
   }
-  renderLife?.(life,dt,!!insideMall,conditions!=='Clear'||moon.intensity<.42);
+  renderLife?.(life,dt,!!insideMall,conditions!=='Clear'||moon.intensity<.42,x,z,quality==='lite');
 }
 
 /* ================= maps ================= */
@@ -7353,6 +7354,38 @@ setupGarage({
   preview: selectVehicle,
   quality: applyQuality
 });
+// Stream after garage initialization. An unavailable pack never blocks play.
+if(renderer){
+  const toggle=$('carPack'), garage=$('garage');
+  const originals=Array.from(garage.options,o=>o.text);
+  function refreshModels(){
+    pack.setEnabled(toggle.checked);
+    for(const [i,o] of Array.from(garage.options).entries()){
+      const name=pack.label(+o.value);
+      rideModel.options[i].text=o.text=name?'3D · '+name+' · '+originals[i].split(' · ')[0]:originals[i];
+    }
+  }
+  toggle.onchange=refreshModels;
+  (async()=>{
+    const path='models/cars.glb';
+    let bytes;
+    if(window.ranchiAssets)bytes=embeddedFile(path).buffer;
+    else {
+      const response=await fetch(path);
+      if(!response.ok)throw Error('Car models '+response.status);
+      bytes=await response.arrayBuffer();
+    }
+    await pack.load(bytes,compact||lowMemory);
+    refreshModels();
+    $('packState').textContent='3D car pack · 10 models';
+    toggle.disabled=false;
+  })().catch(error=>{
+    console.warn('Using original vehicles',error);
+    $('packState').textContent='Original cars · 3D pack unavailable';
+    toggle.checked=false;
+    pack.setEnabled(false);
+  });
+}else $('packLabel').hidden=true;
 let mapBackdropSize = '';
 // Draw the selected mesh once per change on devices without WebGL.
 function drawRideProfile(g,w,h,mesh) {
@@ -7858,6 +7891,7 @@ function frame(now) {
     }
   }
   if (renderer) {
+    pack.dress(car.mesh,!cockpit && !ride);
     skyUpdate(camera,started?moon.intensity/.77:1);
     renderWorld(now,tx,tz);
   }

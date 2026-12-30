@@ -1,3 +1,4 @@
+import { passengerPack } from './passenger.mjs';
 import { handling, profile } from './drive.mjs';
 export const CARCOL = [0x952b22, 0x244257, 0xe0dbce, 0x632127, 0x135246, 0xbc8448, 0x24272c, 0x858e98];
 export function createGarage({ hm, lam, canvasTex, sharedMaterials }) {
@@ -60,6 +61,7 @@ export function createGarage({ hm, lam, canvasTex, sharedMaterials }) {
     })
   );
   skyReflections.needsUpdate = true;
+  const pack=passengerPack(CARCOL,skyReflections);
   const halo=canvasTex(96,96,c=>{
     const g=c.createRadialGradient(48,48,0,48,48,47);
     g.addColorStop(0,'#ffffffff');g.addColorStop(.21,'#ffffff75');
@@ -72,6 +74,7 @@ export function createGarage({ hm, lam, canvasTex, sharedMaterials }) {
       col = (type===6 || type===10) && ci===5 ? 0xd96529 : CARCOL[ci % 8],
       dark = 0x1b2026;
     g.userData.model = type;
+    g.userData.paintIndex=ci%8;
     function box(w, h, d, c, x, y, z) {
       return hm(new THREE.BoxGeometry(w, h, d), c, x, y, z, g);
     }
@@ -753,6 +756,7 @@ export function createGarage({ hm, lam, canvasTex, sharedMaterials }) {
   // Vehicle geometry and canvas textures belong to one car. Plain Lambert paints
   // and the reflection cube are shared by the entire garage.
   function releaseVehicle(group) {
+    pack.detach(group);
     const materials = new Set(),
       geometries = new Set(),
       maps = new Set();
@@ -767,5 +771,5 @@ export function createGarage({ hm, lam, canvasTex, sharedMaterials }) {
     for (const resource of [...maps, ...materials, ...geometries]) resource.dispose();
     group.removeFromParent?.();
   }
-  return { makeCar, roll, suspension, releaseVehicle };
+  return { makeCar, roll, suspension, releaseVehicle, pack };
 }

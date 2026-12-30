@@ -37,7 +37,7 @@ function bake(root, include) {
   return geometry;
 }
 
-export function createStreetView({ scene, makeCar, releaseVehicle, makeHuman, swing, shadow }) {
+export function createStreetView({ scene, makeCar, releaseVehicle, makeHuman, swing, shadow, pack }) {
   const group = new THREE.Group();
   group.name = 'Street traffic';
   scene.add(group);
@@ -81,9 +81,12 @@ export function createStreetView({ scene, makeCar, releaseVehicle, makeHuman, sw
       car.add(wheel);
       return wheel;
     });
-    shade(car, model.W * 1.2, model.L * 1.1, 0.096);
-    group.add(car);
-    return { model: models[k], paintIndex: paints[k], mesh: car, wheels, lamps, front, r: model.r };
+
+    const host=new THREE.Group();
+    host.add(car);
+    shade(host, model.W * 1.2, model.L * 1.1, 0.096);
+    group.add(host);
+    return { model: models[k], paintIndex: paints[k], mesh: host, original:car, W:model.W,L:model.L, wheels, lamps, front, r: model.r };
   }
   function person(i) {
     const mesh = makeHuman(shirts[i % shirts.length], skins[i % skins.length]);
@@ -140,7 +143,7 @@ export function createStreetView({ scene, makeCar, releaseVehicle, makeHuman, sw
       pose(slot, actor);
     }
   }
-  return (life, dt, hidden, night=false) => {
+  return (life, dt, hidden, night=false, x=0,z=0,lite=false) => {
     group.visible = !hidden;
     if (hidden) return;
     renderPool(fleet, life.cars, vehicle, (slot, car) => {
@@ -151,6 +154,10 @@ export function createStreetView({ scene, makeCar, releaseVehicle, makeHuman, sw
       const heading=car.h-(slot.lastHeading??car.h);
       const steer=car.steer??Math.atan2(Math.sin(heading),Math.cos(heading))*3;
       slot.lastHeading=car.h;
+      const near=(car.x-x)**2+(car.z-z)**2 < (lite?32:75)**2;
+      slot.original.visible=!pack?.update(slot.mesh,slot.model,slot.paintIndex,slot.L,slot.W,
+        near,night,car.brake,car.travelled,Math.max(-.5,Math.min(.5,steer)));
+      if(!slot.original.visible)return;
       for(const wheel of slot.wheels){
         wheel.rotation.set(car.travelled/slot.r,wheel.position.z>0?Math.max(-.5,Math.min(.5,steer)):0,0,'YXZ');
       }
