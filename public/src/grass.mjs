@@ -1,6 +1,6 @@
 // Local +Y is up. Each instance is one tuft, sharing the same bent blade mesh.
 // Keep procedural variation independent of the game's simulation RNG.
-const SIDE=10, GRID=15, RANGE=30, MARGIN=.46;
+const SIDE=10, GRID=32, RANGE=30, MARGIN=.46;
 function random(seed){
   return ()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
 }
@@ -10,20 +10,9 @@ function colourGround(map){
   const canvas=map.image, ctx=canvas.getContext('2d'), n=canvas.width;
   const rand=random(51431);
   ctx.save();
-  ctx.fillStyle='rgba(104,123,68,.70)';
+  ctx.fillStyle='#587534';
   ctx.fillRect(0,0,n,n);
-  for(let i=0;i<58;i++){
-    const x=rand()*n,y=rand()*n,r=9+rand()*44;
-    for(const u of [x-n,x,x+n])for(const v of [y-n,y,y+n]){
-      if(u+r<0||u-r>n||v+r<0||v-r>n)continue;
-      const g=ctx.createRadialGradient(u,v,0,u,v,r);
-      g.addColorStop(0,i%4?'#334d2882':'#af905e93');
-      g.addColorStop(1,'#66763a00');
-      ctx.fillStyle=g;
-      ctx.fillRect(u-r,v-r,2*r,2*r);
-    }
-  }
-  const tones=['#33532177','#8baa4c85','#adbd6077','#47702f88','#c3ac5844'];
+  const tones=['#41652b88','#77924588','#63873988','#4d722d88'];
   for(let i=0;i<12800;i++){
     const x=rand()*n,y=rand()*n,a=rand()*6.283,h=1.2+rand()*4;
     ctx.strokeStyle=tones[i%tones.length];
@@ -92,7 +81,7 @@ function breeze(uniforms){
       float tip=min(1.,position.y/.30);
       vec3 transformed=position;
       transformed.xz+=vec2(.039,.016)*wave*tip*tip*grassWind;
-      transformed*=fade;
+      transformed.y*=fade;
     `);
   };
   return mat;
@@ -128,7 +117,7 @@ export function createGrass(scene,ground,maskForTile,readModel){
     source.material.dispose();
     const next=breeze(uniforms);
     next.map=map;
-    next.alphaTest=.38;
+    next.alphaTest=.29;
     // Swap all active and pooled tiles together without touching placements.
     for(const mesh of [...group.children,...pool]){
       mesh.geometry=geo;
@@ -145,14 +134,11 @@ export function createGrass(scene,ground,maskForTile,readModel){
     const rand=random(Math.imul(i,73856093)^Math.imul(j,19349663)^13679);
     let mesh=null;
     for(let row=0;row<GRID;row++)for(let col=0;col<GRID;col++){
-      const x=(col+rand())*SIDE/GRID,z=(row+rand())*SIDE/GRID;
-      const u=x+x0,v=z+z0;
-      // World-aligned broad patches, broken up by smaller tufts at the edges.
-      const patch=.5+.21*Math.sin(.73*u+.29*v)+.18*Math.sin(.48*v-.35*u)
-                     +.11*Math.sin(2.14*u-1.54*v);
-      const density=Math.min(.99,.43+.85*patch);
-      const skip=rand()>density,angle=rand()*6.283,height=(.44+.78*patch)*(.7+.6*rand()),tone=rand();
-      if(skip||!clear(x0+x,z0+z))continue;
+      // One root per cell. Limit jitter so adjacent rows and tiles stay joined.
+      const x=(col+.5+(rand()-.5)*.16)*SIDE/GRID;
+      const z=(row+.5+(rand()-.5)*.16)*SIDE/GRID;
+      const angle=rand()*6.283,height=.96+.08*rand(),tone=rand();
+      if(!clear(x0+x,z0+z))continue;
       if(!mesh){
         geometry??=tuft();
         material??=breeze(uniforms);
@@ -170,12 +156,11 @@ export function createGrass(scene,ground,maskForTile,readModel){
       }
       dummy.position.set(x,0,z);
       dummy.rotation.y=angle;
-      const spread=.84+.19*patch;
+      const spread=1;
       dummy.scale.set(spread,height,spread);
       dummy.updateMatrix();
       mesh.setMatrixAt(mesh.count,dummy.matrix);
-      if(tone<.075-.063*patch)tint.setRGB(1.77,1.14,.88);
-      else tint.setRGB(1.14-.37*patch,.92+.08*patch,.86+.16*patch).multiplyScalar(.82+.33*tone);
+      tint.setRGB(.95,1,.94).multiplyScalar(.97+.06*tone);
       mesh.setColorAt(mesh.count++,tint);
     }
     if(mesh)mesh.instanceMatrix.needsUpdate=mesh.instanceColor.needsUpdate=true;
