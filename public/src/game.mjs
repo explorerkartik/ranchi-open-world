@@ -83,12 +83,13 @@ try {
   $('play').before(notice);
 }
 var scene = new THREE.Scene();
-const trees=renderer?createTrees(scene,async path=>{
+async function readModel(path){
   if(window.ranchiAssets)return embeddedFile(path).buffer;
   const response=await fetch(path);
   if(!response.ok)throw Error(path+' '+response.status);
   return response.arrayBuffer();
-}):null;
+}
+const trees=renderer?createTrees(scene,readModel):null;
 scene.background = new THREE.Color(0xb7d1dc);
 scene.fog = new THREE.Fog(0xb7d1dc, 90, 820);
 var camera = new THREE.PerspectiveCamera(62, 1, 0.085, 2200);
@@ -6495,7 +6496,7 @@ function grassMask(x,z,size,margin){
     return !furniture.some(o=>(o.x-a)**2+(o.z-b)**2<(o.r+margin)**2);
   };
 }
-const grass=renderer?createGrass(scene,ground,grassMask):null;
+const grass=renderer?createGrass(scene,ground,grassMask,readModel):null;
 
 const walkTiles = new Map();
 function walkClear({ x, z }) {

@@ -27,6 +27,7 @@ for(let i=1;i<=3;i++){
   const path='models/tree'+i+'.glb';
   assets[path]=read(path).toString('base64');
 }
+assets['models/grass.glb'] = read('models/grass.glb').toString('base64');
 assets['models/cars.glb'] = read('models/cars.glb').toString('base64');
 assets['ranchi_map.json'] = Buffer.from(JSON.stringify(map)).toString('base64');
 // The local ES modules are acyclic. Inline each import as a data URI so file://
@@ -43,7 +44,7 @@ function bundle(name) {
 }
 const inline = (s) => s.replace(/<\/script/gi, '<\\/script');
 const info = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
-const notice = info.slice(info.indexOf('The MIT License')).replaceAll('--', '—');
+const notice = text('models/grass-LICENSE.txt') + '\n' + info.slice(info.indexOf('The MIT License')).replaceAll('--', '—');
 let html = text('index.html')
   .replace(/<link rel="stylesheet" href="([^"]+)">/g, (_, file) => '<style>' + text(file) + '</style>')
   .replace(/<script src="([^"]+)"><\/script>/g, (_, file) => '<script>' + inline(text(file)) + '</script>')

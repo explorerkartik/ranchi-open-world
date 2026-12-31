@@ -89,7 +89,7 @@ function breeze(uniforms){
       float fade=1.-smoothstep(19.,30.,distance(root,grassEye));
       float wave=sin(dot(root,vec2(.54,.26))+grassTime*1.5)
                 +.35*sin(dot(root,vec2(-1.1,.87))+grassTime*2.2);
-      float tip=position.y/.30;
+      float tip=min(1.,position.y/.30);
       vec3 transformed=position;
       transformed.xz+=vec2(.039,.016)*wave*tip*tip*grassWind;
       transformed*=fade;
@@ -98,14 +98,47 @@ function breeze(uniforms){
   return mat;
 }
 
-export function createGrass(scene,ground,maskForTile){
+export function createGrass(scene,ground,maskForTile,readModel){
   colourGround(ground.material.map);
   const uniforms={grassEye:{value:new THREE.Vector2()},grassTime:{value:0},grassWind:{value:1}};
   const cells=new Map(),pool=[],queued=[],dummy=new THREE.Object3D(),tint=new THREE.Color();
   const group=new THREE.Group();
   group.name='Open ground grass';
   scene.add(group);
-  let geometry,material,originX,originZ;
+  let geometry,material,originX,originZ,loading;
+
+  async function loadModel(){
+    const bytes=await readModel('models/grass.glb');
+    const gltf=await new Promise((ok,fail)=>new THREE.GLTFLoader().parse(bytes,'',ok,fail));
+    const source=gltf.scene.getObjectByName('Grass');
+    if(!source?.isMesh||!source.material.map)throw Error('Missing grass mesh or texture');
+    const geo=source.geometry, map=source.material.map;
+    // Three crossed cards. Keep the full wind envelope within MARGIN.
+    geo.scale(.34,.205,.34);
+    const pos=geo.attributes.position, normal=geo.attributes.normal, colors=[];
+    for(let i=0;i<pos.count;i++){
+      normal.setXYZ(i,0,1,0);
+      if(pos.getY(i)>0)colors.push(.72,.91,.38);
+      else colors.push(.24,.39,.13);
+    }
+    geo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+    // Use the grayscale WebP as a mask for the gradient and instance tint.
+    map.encoding=THREE.LinearEncoding;
+    map.needsUpdate=true;
+    source.material.dispose();
+    const next=breeze(uniforms);
+    next.map=map;
+    next.alphaTest=.38;
+    // Swap all active and pooled tiles together without touching placements.
+    for(const mesh of [...group.children,...pool]){
+      mesh.geometry=geo;
+      mesh.material=next;
+    }
+    geometry?.dispose();
+    material?.dispose();
+    geometry=geo;
+    material=next;
+  }
 
   function populate(i,j){
     const x0=i*SIDE,z0=j*SIDE,clear=maskForTile(x0,z0,SIDE,MARGIN);
@@ -167,6 +200,9 @@ export function createGrass(scene,ground,maskForTile){
       }
       return;
     }
+    // Lite never initiates a model fetch. Procedural blades cover slow
+    // connections and browsers unable to decode the embedded WebP.
+    if(readModel)loading??=loadModel().catch(err=>console.warn('Grass fallback',err));
     uniforms.grassEye.value.set(x,z);
     uniforms.grassTime.value=now*.001;
     uniforms.grassWind.value=reducedMotion?0:1;
