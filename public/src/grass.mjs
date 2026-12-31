@@ -1,6 +1,6 @@
 // Local +Y is up. Each instance is one tuft, sharing the same bent blade mesh.
 // Keep procedural variation independent of the game's simulation RNG.
-const SIDE=10, GRID=32, RANGE=30, MARGIN=.46;
+const SIDE=10, GRID=32, RANGE=30, PAD=.5, PPM=32, N=(SIDE+2*PAD)*PPM;
 function random(seed){
   return ()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
 }
@@ -58,10 +58,39 @@ function tuft(){
   return geo;
 }
 
-function breeze(uniforms){
+// A single-channel mask per tile. Keep any tuft that can reach green
+// ground, even if its centre lies under pavement or inside a building.
+function tileMask(ctx,x,z,draw){
+  ctx.setTransform(1,0,0,1,0,0);
+  ctx.clearRect(0,0,N,N);
+  ctx.setTransform(PPM,0,0,PPM,(PAD-x)*PPM,(PAD-z)*PPM);
+  draw(x,z,SIDE,PAD*Math.SQRT2,ctx);
+  const rgba=ctx.getImageData(0,0,N,N).data;
+  const data=new Uint8Array(N*N);
+  for(let k=0;k<data.length;k++)data[k]=255-rgba[k*4+3];
+  return data;
+}
+function reachesGrass(data,x,z){
+  const u=Math.floor((x+PAD)*PPM),v=Math.floor((z+PAD)*PPM);
+  if(data[v*N+u]>=128)return true;
+  const radius=Math.ceil(.46*PPM);
+  for(let j=v-radius;j<=v+radius;j++)
+    for(let k=j*N+u-radius,end=k+2*radius;k<=end;k++)
+      if(data[k]>=128)return true;
+  return false;
+}
+
+function breeze(uniforms,mask){
   const mat=new THREE.MeshLambertMaterial({side:THREE.DoubleSide,vertexColors:true});
   mat.onBeforeCompile=shader=>{
-    Object.assign(shader.uniforms,uniforms);
+    Object.assign(shader.uniforms,uniforms,{grassMask:{value:mask}});
+    shader.fragmentShader=`
+      uniform sampler2D grassMask;
+      varying vec2 grassUV;
+    `+shader.fragmentShader.replace('#include <alphatest_fragment>',`
+      #include <alphatest_fragment>
+      if(texture2D(grassMask,grassUV).a<.5)discard;
+    `);
     shader.vertexShader=shader.vertexShader.replace('#include <lights_lambert_vertex>',`
       #include <lights_lambert_vertex>
       #ifdef DOUBLE_SIDED
@@ -70,6 +99,7 @@ function breeze(uniforms){
       #endif
     `);
     shader.vertexShader=`
+      varying vec2 grassUV;
       uniform vec2 grassEye;
       uniform float grassTime;
       uniform float grassWind;
@@ -82,6 +112,7 @@ function breeze(uniforms){
       vec3 transformed=position;
       transformed.xz+=vec2(.039,.016)*wave*tip*tip*grassWind;
       transformed.y*=fade;
+      grassUV=((instanceMatrix*vec4(transformed,1.)).xz+${PAD})/${(SIDE+2*PAD).toFixed(1)};
     `);
   };
   return mat;
@@ -94,7 +125,10 @@ export function createGrass(scene,ground,maskForTile,readModel){
   const group=new THREE.Group();
   group.name='Open ground grass';
   scene.add(group);
-  let geometry,material,originX,originZ,loading;
+  const canvas=document.createElement("canvas");
+  canvas.width=canvas.height=N;
+  const ctx=canvas.getContext("2d",{willReadFrequently:true});
+  let geometry,grassMap,originX,originZ,loading;
 
   async function loadModel(){
     const bytes=await readModel('models/grass.glb');
@@ -102,7 +136,7 @@ export function createGrass(scene,ground,maskForTile,readModel){
     const source=gltf.scene.getObjectByName('Grass');
     if(!source?.isMesh||!source.material.map)throw Error('Missing grass mesh or texture');
     const geo=source.geometry, map=source.material.map;
-    // Three crossed cards. Keep the full wind envelope within MARGIN.
+    // Three crossed cards. Keep the full wind envelope within the padded border.
     geo.scale(.34,.205,.34);
     const pos=geo.attributes.position, normal=geo.attributes.normal, colors=[];
     for(let i=0;i<pos.count;i++){
@@ -115,22 +149,19 @@ export function createGrass(scene,ground,maskForTile,readModel){
     map.encoding=THREE.LinearEncoding;
     map.needsUpdate=true;
     source.material.dispose();
-    const next=breeze(uniforms);
-    next.map=map;
-    next.alphaTest=.29;
-    // Swap all active and pooled tiles together without touching placements.
+    grassMap=map;
     for(const mesh of [...group.children,...pool]){
       mesh.geometry=geo;
-      mesh.material=next;
+      mesh.material.map=map;
+      mesh.material.alphaTest=.29;
+      mesh.material.needsUpdate=true;
     }
     geometry?.dispose();
-    material?.dispose();
     geometry=geo;
-    material=next;
   }
 
   function populate(i,j){
-    const x0=i*SIDE,z0=j*SIDE,clear=maskForTile(x0,z0,SIDE,MARGIN);
+    const x0=i*SIDE,z0=j*SIDE,data=tileMask(ctx,x0,z0,maskForTile);
     const rand=random(Math.imul(i,73856093)^Math.imul(j,19349663)^13679);
     let mesh=null;
     for(let row=0;row<GRID;row++)for(let col=0;col<GRID;col++){
@@ -138,11 +169,20 @@ export function createGrass(scene,ground,maskForTile,readModel){
       const x=(col+.5+(rand()-.5)*.16)*SIDE/GRID;
       const z=(row+.5+(rand()-.5)*.16)*SIDE/GRID;
       const angle=rand()*6.283,height=.96+.08*rand(),tone=rand();
-      if(!clear(x0+x,z0+z))continue;
+      if(!reachesGrass(data,x,z))continue;
       if(!mesh){
         geometry??=tuft();
-        material??=breeze(uniforms);
-        mesh=pool.pop()||new THREE.InstancedMesh(geometry,material,GRID*GRID);
+        mesh=pool.pop();
+        if(!mesh){
+          const mask=new THREE.DataTexture(data,N,N,THREE.AlphaFormat);
+          mask.minFilter=mask.magFilter=THREE.LinearFilter;
+          const material=breeze(uniforms,mask);
+          if(grassMap){material.map=grassMap;material.alphaTest=.29;}
+          mesh=new THREE.InstancedMesh(geometry,material,GRID*GRID);
+          mesh.userData.mask=mask;
+        }
+        mesh.userData.mask.image.data=data;
+        mesh.userData.mask.needsUpdate=true;
         mesh.name='Grass clumps';
         mesh.position.set(x0,-.024,z0);
         // r128 allocates instanceColor using count on the first setColorAt.
@@ -171,7 +211,11 @@ export function createGrass(scene,ground,maskForTile,readModel){
     if(cell.mesh){
       group.remove(cell.mesh);
       if(pool.length<60)pool.push(cell.mesh);
-      else cell.mesh.dispose();
+      else {
+        cell.mesh.userData.mask.dispose();
+        cell.mesh.material.dispose();
+        cell.mesh.dispose();
+      }
     }
     cells.delete(key);
   }

@@ -6457,8 +6457,8 @@ function updateOthers(dt) {
 /* ================= local street simulation ================= */
 const trafficBody = { userData: { W: 0.92, L: 2.18 } };
 // Collect the nearby exclusion shapes once per tile, including neighbouring
-// map cells. The margin includes the full tuft radius, bend and wind travel.
-function grassMask(x,z,size,margin){
+// map cells. The margin covers the diagonal of the padded tile border.
+function grassMask(x,z,size,margin,ctx){
   const cx=x+size/2,cz=z+size/2,r=size*.71+margin;
   const overlaps=b=>b.x0<=cx+r&&b.x1>=cx-r&&b.z0<=cz+r&&b.z1>=cz-r;
   const obstacles=[],roads=new Set(),furniture=[];
@@ -6480,21 +6480,43 @@ function grassMask(x,z,size,margin){
       if(overlaps(b))obstacles.push(b);
     }else exclusion.push([site.x,site.z,Math.max(6,(site.front||0)*.55)]);
   }
-  const strips=[];
+  // Rasterize in world metres. Adjacent tiles include identical borders so
+  // wind-blown tips get clipped even when they cross a tile boundary.
+  ctx.lineCap='round';
   for(const s of roads){
     if(s.circle)exclusion.push(s.circle);
     if(s.island)exclusion.push([s.island.x,s.island.z,s.island.radius+6]);
-    const limit=s.width/2+(s.cls===4&&!s.templeLane?.8:2.65)+margin;
-    if(distanceTo(s,cx,cz)<=limit+r)strips.push({s,limit});
+    const fresh=!MAP.demo && [freshWay,deshpranWay,shaniWay].includes(s.way);
+    const verge=s.way===18704?0:fresh?.65:s.cls===4&&!s.templeLane?.57:2.57;
+    ctx.lineWidth=s.width+2*verge;
+    ctx.beginPath();
+    ctx.moveTo(s.x1,s.z1);
+    ctx.lineTo(s.x2,s.z2);
+    ctx.stroke();
   }
-  const disks=exclusion.filter(([a,b,d])=>Math.hypot(cx-a,cz-b)<=r+d);
-  return (a,b)=>{
-    if(nearTrail(a,b,margin)||slope(a,b)>0||venueContact(a,b,margin))return false;
-    for(const {s,limit} of strips)if(distanceTo(s,a,b)<=limit)return false;
-    for(const [u,v,d] of disks)if((a-u)**2+(b-v)**2<=(d+margin)**2)return false;
-    for(const o of obstacles)if(nearFootprint(a,b,margin,o))return false;
-    return !furniture.some(o=>(o.x-a)**2+(o.z-b)**2<(o.r+margin)**2);
-  };
+  for(const o of obstacles){
+    const p=o.pts;
+    ctx.beginPath();
+    ctx.moveTo(p[0],p[1]);
+    for(let k=2;k<p.length;k+=2)ctx.lineTo(p[k],p[k+1]);
+    ctx.closePath();
+    ctx.fill('evenodd');
+  }
+  for(const f of furniture)exclusion.push([f.x,f.z,f.r]);
+  if(summit)exclusion.push([summit.x,summit.z,110]);
+  for(const [a,b,d] of exclusion)if(Math.hypot(cx-a,cz-b)<=r+d){
+    ctx.beginPath();
+    ctx.arc(a,b,d,0,Math.PI*2);
+    ctx.fill();
+  }
+  ctx.fillRect(salTrail.x-45,salTrail.z-418,90,440);
+  for(const v of venues)if(Math.hypot(cx-v.cx,cz-v.cz)<r+7){
+    ctx.save();
+    ctx.translate(v.cx,v.cz);
+    ctx.rotate(-v.h);
+    ctx.fillRect(-5.6,-3.9,11.2,7.8);
+    ctx.restore();
+  }
 }
 const grass=renderer?createGrass(scene,ground,grassMask,readModel):null;
 
