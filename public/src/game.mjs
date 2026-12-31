@@ -1,3 +1,4 @@
+import { createGrass } from './grass.mjs';
 import { createTrees } from './trees.mjs';
 import { streetscape, clearSite, skidPool, lampLevel } from './streetscape.mjs';
 import { trail as salTrail, bend, nearTrail, treeContact, growForest } from './forest.mjs';
@@ -6070,12 +6071,15 @@ function blockVehicle(x, z, X, Z, h, mesh) {
 }
 let shock=0,tracks;
 function impact(speed) {
-  const excess = speed - 15 / 3.6; // Ignore low-speed bumps up to 15 km/h.
-  if (excess <= 0 || car.cooldown > 0 || car.damage >= 100) return;
-  shock=Math.min(.155,.011*excess);
+  // Closing speed along the impact normal, in metres per second.
+  if (!(speed > 15/3.6) || car.cooldown > 0 || car.damage >= 100) return;
+  shock=Math.min(.155,.011*(speed-15/3.6));
   vehicleAudio.crash(speed,camera.position.distanceTo(car.mesh.position));
-  car.cooldown = .9;
-  car.damage = Math.min(100, (car.damage || 0) + Math.ceil(Math.min(32, .85 * excess + .035 * excess * excess)));
+  const excess=Math.round(speed*3600)/1000-40;
+  car.cooldown=excess>0?1.6:.25;
+  if(excess<=0)return;
+  const loss=Math.min(5,Math.ceil(excess/20));
+  car.damage=Math.min(100,(car.damage||0)+loss);
   toast(car.damage >= 100 ? 'Engine failed · Exit and switch cars' : 'Engine health '+(100-car.damage)+'%');
 }
 function clearPush(t,x,z) {
@@ -6451,6 +6455,48 @@ function updateOthers(dt) {
 
 /* ================= local street simulation ================= */
 const trafficBody = { userData: { W: 0.92, L: 2.18 } };
+// Collect the nearby exclusion shapes once per tile, including neighbouring
+// map cells. The margin includes the full tuft radius, bend and wind travel.
+function grassMask(x,z,size,margin){
+  const cx=x+size/2,cz=z+size/2,r=size*.71+margin;
+  const overlaps=b=>b.x0<=cx+r&&b.x1>=cx-r&&b.z0<=cz+r&&b.z1>=cz-r;
+  const obstacles=[],roads=new Set(),furniture=[];
+  const i=Math.floor(cx/CH),j=Math.floor(cz/CH);
+  for(let u=i-1;u<=i+1;u++)for(let v=j-1;v<=j+1;v++){
+    for(const b of buildingsAt(u,v))if(overlaps(b))obstacles.push(b);
+    for(const s of segs.get(ck(u,v))||[]){
+      if(distanceTo(s,cx,cz)<=s.width/2+3+r||s.circle||s.island)roads.add(s);
+    }
+    for(const f of chunks.get(ck(u,v))?.road?.userData.furniture||[])
+      if(Math.hypot(f.x-cx,f.z-cz)<r+f.r)furniture.push(f);
+  }
+  for(const lake of waterPolys)if(overlaps(lake))obstacles.push({...lake,pts:lake.p});
+  const exclusion=squares.map(q=>[q.x,q.z,q.radius+6]);
+  for(const site of sites){
+    if(site.outline?.length>=6){
+      const xs=site.outline.filter((_,k)=>k%2===0),zs=site.outline.filter((_,k)=>k%2);
+      const b={pts:site.outline,x0:Math.min(...xs),x1:Math.max(...xs),z0:Math.min(...zs),z1:Math.max(...zs)};
+      if(overlaps(b))obstacles.push(b);
+    }else exclusion.push([site.x,site.z,Math.max(6,(site.front||0)*.55)]);
+  }
+  const strips=[];
+  for(const s of roads){
+    if(s.circle)exclusion.push(s.circle);
+    if(s.island)exclusion.push([s.island.x,s.island.z,s.island.radius+6]);
+    const limit=s.width/2+(s.cls===4&&!s.templeLane?.8:2.65)+margin;
+    if(distanceTo(s,cx,cz)<=limit+r)strips.push({s,limit});
+  }
+  const disks=exclusion.filter(([a,b,d])=>Math.hypot(cx-a,cz-b)<=r+d);
+  return (a,b)=>{
+    if(nearTrail(a,b,margin)||slope(a,b)>0||venueContact(a,b,margin))return false;
+    for(const {s,limit} of strips)if(distanceTo(s,a,b)<=limit)return false;
+    for(const [u,v,d] of disks)if((a-u)**2+(b-v)**2<=(d+margin)**2)return false;
+    for(const o of obstacles)if(nearFootprint(a,b,margin,o))return false;
+    return !furniture.some(o=>(o.x-a)**2+(o.z-b)**2<(o.r+margin)**2);
+  };
+}
+const grass=renderer?createGrass(scene,ground,grassMask):null;
+
 const walkTiles = new Map();
 function walkClear({ x, z }) {
   if(venueContact(x,z,.38))return false;
@@ -7616,6 +7662,8 @@ function renderWorld(now,x,z){
   }
   if(forest)forest.root.visible=nearby;
   trees.update(x??camera.position.x,z??camera.position.z,lite);
+  grass.update(now,x??camera.position.x,z??camera.position.z,
+    !lite&&!insideMall&&!active,matchReducedMotion);
   drawLakes(now);
   if(nearby){
     forest.update(z,lite,conditions==='Rain');
