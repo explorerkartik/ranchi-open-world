@@ -10,14 +10,14 @@ function colourGround(map){
   const canvas=map.image, ctx=canvas.getContext('2d'), n=canvas.width;
   const rand=random(51431);
   ctx.save();
-  ctx.fillStyle='rgba(107,140,67,.79)';
+  ctx.fillStyle='rgba(104,123,68,.70)';
   ctx.fillRect(0,0,n,n);
   for(let i=0;i<58;i++){
     const x=rand()*n,y=rand()*n,r=9+rand()*44;
     for(const u of [x-n,x,x+n])for(const v of [y-n,y,y+n]){
       if(u+r<0||u-r>n||v+r<0||v-r>n)continue;
       const g=ctx.createRadialGradient(u,v,0,u,v,r);
-      g.addColorStop(0,i%4?'#38542572':'#baa26188');
+      g.addColorStop(0,i%4?'#334d2882':'#af905e93');
       g.addColorStop(1,'#66763a00');
       ctx.fillStyle=g;
       ctx.fillRect(u-r,v-r,2*r,2*r);
@@ -38,22 +38,22 @@ function colourGround(map){
 
 function tuft(){
   const position=[],colors=[],index=[],rand=random(4015);
-  for(let blade=0;blade<10;blade++){
+  for(let blade=0;blade<18;blade++){
     const a=blade*2.4+rand()*.45, x=Math.sin(a),z=Math.cos(a);
-    const radius=.105*Math.sqrt(rand()),h=.15+.15*rand();
-    const width=.009+.008*rand(),bend=.036+.074*rand();
-    const tone=new THREE.Color([0x43772e,0x7aa738,0x569321,0x355f21][blade%4]);
+    const radius=.216*Math.sqrt(rand()),h=(.18+.13*rand())*(1-.95*radius);
+    const width=.008+.007*rand(),bend=.044+.080*rand();
+    const tone=new THREE.Color([0x567533,0x82964a,0x657e36,0x49652d][blade%4]);
     let prev;
-    for(let k=0;k<=3;k++){
-      const t=k/3, reach=radius+bend*t*t, base=position.length/3;
-      for(const sign of k===3?[0]:[-1,1]){
+    for(let k=0;k<=2;k++){
+      const t=k/2, reach=radius+bend*t*t, base=position.length/3;
+      for(const sign of k===2?[0]:[-1,1]){
         const w=sign*width*(1-t*.86);
         position.push(x*reach+z*w,h*t,z*reach-x*w);
-        const light=.43+.65*t;
+        const light=.38+.78*t;
         colors.push(tone.r*light,tone.g*light,tone.b*light);
       }
       if(k)index.push(prev,prev+1,base);
-      if(k&&k<3)index.push(base,prev+1,base+1);
+      if(k&&k<2)index.push(base,prev+1,base+1);
       prev=base;
     }
   }
@@ -61,7 +61,11 @@ function tuft(){
   geo.setAttribute('position',new THREE.Float32BufferAttribute(position,3));
   geo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
   geo.setIndex(index);
+  // Thin leaves transmit light. Soften the normals toward the sky to
+  // keep near-vertical blades from becoming black when backlit.
   geo.computeVertexNormals();
+  const n=geo.attributes.normal;
+  for(let i=0;i<n.count;i++)n.setXYZ(i,n.getX(i)*.4,1,n.getZ(i)*.4);
   return geo;
 }
 
@@ -69,6 +73,13 @@ function breeze(uniforms){
   const mat=new THREE.MeshLambertMaterial({side:THREE.DoubleSide,vertexColors:true});
   mat.onBeforeCompile=shader=>{
     Object.assign(shader.uniforms,uniforms);
+    shader.vertexShader=shader.vertexShader.replace('#include <lights_lambert_vertex>',`
+      #include <lights_lambert_vertex>
+      #ifdef DOUBLE_SIDED
+        vLightBack=vLightFront;
+        vIndirectBack=vIndirectFront;
+      #endif
+    `);
     shader.vertexShader=`
       uniform vec2 grassEye;
       uniform float grassTime;
@@ -102,8 +113,12 @@ export function createGrass(scene,ground,maskForTile){
     let mesh=null;
     for(let row=0;row<GRID;row++)for(let col=0;col<GRID;col++){
       const x=(col+rand())*SIDE/GRID,z=(row+rand())*SIDE/GRID;
-      const density=.76+.17*Math.sin((x+x0)*.77)*Math.cos((z+z0)*.91);
-      const skip=rand()>density,angle=rand()*6.283,height=.56+.77*rand(),tone=rand();
+      const u=x+x0,v=z+z0;
+      // World-aligned broad patches, broken up by smaller tufts at the edges.
+      const patch=.5+.21*Math.sin(.73*u+.29*v)+.18*Math.sin(.48*v-.35*u)
+                     +.11*Math.sin(2.14*u-1.54*v);
+      const density=Math.min(.99,.43+.85*patch);
+      const skip=rand()>density,angle=rand()*6.283,height=(.44+.78*patch)*(.7+.6*rand()),tone=rand();
       if(skip||!clear(x0+x,z0+z))continue;
       if(!mesh){
         geometry??=tuft();
@@ -111,6 +126,9 @@ export function createGrass(scene,ground,maskForTile){
         mesh=pool.pop()||new THREE.InstancedMesh(geometry,material,GRID*GRID);
         mesh.name='Grass clumps';
         mesh.position.set(x0,-.024,z0);
+        // r128 allocates instanceColor using count on the first setColorAt.
+        // Allocate for the entire pool slot before reducing the draw count.
+        mesh.instanceColor??=new THREE.InstancedBufferAttribute(new Float32Array(GRID*GRID*3),3);
         mesh.count=0;
         // Three r128 culls instance batches using the base geometry bounds.
         mesh.frustumCulled=false;
@@ -119,11 +137,12 @@ export function createGrass(scene,ground,maskForTile){
       }
       dummy.position.set(x,0,z);
       dummy.rotation.y=angle;
-      dummy.scale.set(1.18,height,1.18);
+      const spread=.84+.19*patch;
+      dummy.scale.set(spread,height,spread);
       dummy.updateMatrix();
       mesh.setMatrixAt(mesh.count,dummy.matrix);
-      if(tone<.055)tint.setRGB(2.35,1.05,.62);
-      else tint.setScalar(.69+.62*tone);
+      if(tone<.075-.063*patch)tint.setRGB(1.77,1.14,.88);
+      else tint.setRGB(1.14-.37*patch,.92+.08*patch,.86+.16*patch).multiplyScalar(.82+.33*tone);
       mesh.setColorAt(mesh.count++,tint);
     }
     if(mesh)mesh.instanceMatrix.needsUpdate=mesh.instanceColor.needsUpdate=true;
