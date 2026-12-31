@@ -131,7 +131,7 @@ function strip(a,b,material){
   const o=new THREE.Mesh(g,material);o.receiveShadow=true;
   return o;
 }
-export function growForest(scene){
+export function growForest(scene,trees){
   let seed=321;
   const rand=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296);
   const root=new THREE.Group(),floor=new THREE.Group(),dummy=new THREE.Object3D();
@@ -177,10 +177,13 @@ export function growForest(scene){
   for(let start=-20;start<420;start+=40){
     const group=new THREE.Group(),batches=new Map();
     chunks.push({group,mid:start+20});root.add(group);
+    const grove=[];
+    let current;
     function add(geo,mat,x,y,z,w,h,d,az=0,lean=0){
       dummy.position.set(x,y,z);dummy.scale.set(w,h,d);
       dummy.rotation.set(0,az,lean,'YXZ');dummy.updateMatrix();
       if(!batches.has(geo))batches.set(geo,{mat,items:[]});
+      if(current)current.refs.push({geo,index:batches.get(geo).items.length});
       batches.get(geo).items.push([dummy.matrix.clone(),.63+rand()*.56]);
     }
     function solid(x,s,w){
@@ -191,6 +194,8 @@ export function growForest(scene){
     for(const sign of [-1,1]){
       for(let i=0;i<46;i++){
         const s=start+rand()*40,x=bend(s)+sign*(3.4+rand()*27),r=.17+rand()*.42,h=7+rand()*10;
+        current={x:trail.x+x,y:bank(x-bend(s),s)-.06,z:trail.z-s,h,w:Math.min(10,Math.max(5,24*r)),refs:[]};
+        grove.push(current);
         solid(x,s,r);add(wood,bark,x,h/2,-s,r,h,r,rand()*6);
         add(rootFlare,bark,x,.68+bank(x-bend(s),s)-.035,-s,r*1.38,1.36,r*1.38);
         for(let j=0;j<4;j++){
@@ -198,6 +203,7 @@ export function growForest(scene){
           add(wood,bark,x+Math.cos(a)*1.35,y,-s-Math.sin(a)*1.35,.13,3.9,.13,a,-.86);
           add(card,foliage,x+Math.cos(a)*2,y-.9,-s-Math.sin(a)*2,8,5.8,1,a,rand()*2-1);
         }
+        current=null;
       }
       for(let i=0;i<220;i++){
         const s=start+rand()*40,dist=2+rand()**2*13,x=bend(s)+sign*dist;
@@ -250,7 +256,10 @@ export function growForest(scene){
       m.receiveShadow=mat===stone||mat===green||mat===bark;
       m.userData.detail=mat===green;
       group.add(m);
+      batches.get(geo).mesh=m;
     }
+    for(const t of grove)for(const ref of t.refs)ref.mesh=batches.get(ref.geo).mesh;
+    trees?.instances(group,grove);
   }
   return {root,floor,ponds,update(z,lite,rain){
     dirt.material.roughness=rain?.84:1;

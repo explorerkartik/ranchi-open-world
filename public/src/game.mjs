@@ -1,3 +1,4 @@
+import { createTrees } from './trees.mjs';
 import { streetscape, clearSite, skidPool, lampLevel } from './streetscape.mjs';
 import { trail as salTrail, bend, nearTrail, treeContact, growForest } from './forest.mjs';
 import { trailWater, optics } from './optics.mjs';
@@ -81,6 +82,12 @@ try {
   $('play').before(notice);
 }
 var scene = new THREE.Scene();
+const trees=renderer?createTrees(scene,async path=>{
+  if(window.ranchiAssets)return embeddedFile(path).buffer;
+  const response=await fetch(path);
+  if(!response.ok)throw Error(path+' '+response.status);
+  return response.arrayBuffer();
+}):null;
 scene.background = new THREE.Color(0xb7d1dc);
 scene.fog = new THREE.Fog(0xb7d1dc, 90, 820);
 var camera = new THREE.PerspectiveCamera(62, 1, 0.085, 2200);
@@ -1443,7 +1450,7 @@ function crossingSite(s){
 function buildRoads(i, j, details = true) {
   var l = segs.get(ck(i, j));
   if (!l) return null;
-  const rods = [];
+  const rods = [],roadTrees=[];
   const props=details?streetscape(canvasTex,quality==='lite',vergeFree):null;
   var pos = [],
     col = [],
@@ -1716,11 +1723,13 @@ function buildRoads(i, j, details = true) {
           props.lamp(X+2*side*dz,Z-2*side*dx);
           disk(X + 2 * side * dz, Z - 2 * side * dx, 0.21, 7.16, [0.99, 0.93, 0.78], 8);
         } else {
+          const start=pos.length;
           band(0.02, 3, 0.16, 0.085, [0.23, 0.14, 0.085]);
           let h = 4.2 + Math.abs(x1 % 1);
           band(2.3, h, 0, 1.6, [0.036, 0.18, 0.046]);
           band(h, h + 0.8, 1.6, 1.13, [0.09, 0.28, 0.055]);
           band(h + 0.8, h + 1.3, 1.13, 0, [0.17, 0.38, 0.08]);
+          roadTrees.push({x:X,y:0,z:Z,h:h+2.1,w:4.4,start,end:pos.length});
         }
       }
     }
@@ -1846,6 +1855,7 @@ function buildRoads(i, j, details = true) {
   let road = new THREE.Mesh(g, roadMat);
   if (rods.length) road.add(ironPanels(rods));
   props?.attach(road);
+  trees?.spans(road,roadTrees);
   road.receiveShadow = true;
   return road;
 }
@@ -1859,7 +1869,7 @@ var TINTS = [
 function buildBuildings(i, j) {
   var l = buildingsAt(i, j);
   if (!l.length) return null;
-  let signs = [];
+  let signs = [],yardTrees=[];
   var front = [],
     fu = [],
     wp = [],
@@ -1890,9 +1900,11 @@ function buildBuildings(i, j) {
           for (let j = 0; j < 6; j++) rc.push(...c);
         }
       }
+      const start=rp.length;
       tier(0, h * 0.68, 0.29, 0.17, [0.24, 0.13, 0.06]);
       tier(h * 0.36, h * 0.64, 0.6, 2, [0.06, 0.19, 0.07]);
       tier(h * 0.64, h, 2, 0, [0.14, 0.36, 0.11]);
+      yardTrees.push({x,z,y:0,h,w:4.5,start,end:rp.length});
       boxes.push(b);
       return;
     }
@@ -2105,7 +2117,9 @@ function buildBuildings(i, j) {
     g2.setAttribute('position', new THREE.BufferAttribute(new Float32Array(rp), 3));
     g2.setAttribute('color', new THREE.BufferAttribute(new Float32Array(rc), 3));
     g2.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(rn), 3));
-    out.meshes.push(new THREE.Mesh(g2, roofMat));
+    const roof=new THREE.Mesh(g2,roofMat);
+    trees?.spans(roof,yardTrees);
+    out.meshes.push(roof);
   }
   out.meshes.forEach((m) => {
     m.castShadow = true;
@@ -2119,6 +2133,7 @@ var chunks = new Map(),
   focusKey = '',
   lastScan = 0;
 function disposeMesh(m) {
+  trees?.remove(m);
   if (m.userData.garden) m.dispose();
   if (m.userData.sign) {
     if(m.isInstancedMesh)m.dispose();
@@ -2753,6 +2768,7 @@ function buildGarden(i,j,buildings) {
     ?.some(f => nearFootprint(x,z,r,f));
 
   const out = buildings || {meshes:[],boxes:[]};
+  const grove=[], gardenParts=[];
   const batch = [[],[],[],[],[]], transform = new THREE.Object3D();
   function add(id,x,y,z,w=1,h=1,d=1,angle=0) {
     transform.position.set(x,y,z);
@@ -2782,6 +2798,8 @@ function buildGarden(i,j,buildings) {
       if (k%4 === 0) {
         const a = u+nx*2.2, b = v+nz*2.2;
         if (inPoly(poly,a,b) && free(a,b)) {
+          const id=3+(k/4)%2;
+          grove.push({x:a,z:b,y:0,h:5.7,w:5,refs:[{id:2,index:batch[2].length},{id,index:batch[id].length}]});
           add(2,a,1.5,b);
           add(3+(k/4)%2,a,3.4,b);
         }
@@ -2846,8 +2864,13 @@ function buildGarden(i,j,buildings) {
     geometry.boundingSphere = bounds.getBoundingSphere(new THREE.Sphere());
     mesh.frustumCulled = true;
     mesh.userData.garden = true;
+    gardenParts[id]=mesh;
     out.meshes.push(mesh);
   });
+  if(grove.length){
+    for(const t of grove)for(const ref of t.refs)ref.mesh=gardenParts[ref.id];
+    trees?.instances(gardenParts[2],grove);
+  }
   return out;
 }
 function ratuWayfinding(m) {
@@ -7588,10 +7611,11 @@ function renderWorld(now,x,z){
   const active=nearby&&nearTrail(x,z);
   const lite=quality==='lite';
   if(nearby&&!forest){
-    forest=growForest(scene);
+    forest=growForest(scene,trees);
     waterPass=trailWater(forest);
   }
   if(forest)forest.root.visible=nearby;
+  trees.update(x??camera.position.x,z??camera.position.z,lite);
   drawLakes(now);
   if(nearby){
     forest.update(z,lite,conditions==='Rain');
